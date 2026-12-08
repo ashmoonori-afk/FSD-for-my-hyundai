@@ -77,9 +77,7 @@ line, so a degraded time base is never mistaken for a good one.
 
 ## 3. Latency budget
 
-![Latency and information age](../diagrams/latency.svg)
-
-Measured-model output for the base configuration (512×288 generated layer, 8-frame chunks,
+Model output (not a measurement) for the base configuration (512×288 generated layer, 8-frame chunks,
 NFE 2, AGX Orin 64 GB), from `evidence/budget-legacy-base.txt`:
 
 Every stage is computed from its own parameters by `tools/budget.mjs`; the only borrowed number in
@@ -90,17 +88,17 @@ the table is the exposure period, which comes from the camera's own frame rate.
 | exposure + frame wait | 33.3 | 1000 / 30 fps |
 | capture + transport | 8.0 | design parameter |
 | preprocess (undistort, resize) | 4.0 | design parameter |
-| encoder (ViT-S, 2 cameras × 8 frames) | 7.7 | 2·P·T / (MFU · peak) |
+| encoder (ViT-S, 2 cameras at 15 Hz) | 4.8 | 2·P·T / (MFU · peak) |
 | condition + token compression | 2.0 | design parameter |
-| generator chunk (linear + attention) | 31.0 | (2·P·T·NFE + 4·L·d·T²) / (MFU · peak) |
+| generator chunk (linear + attention) | 40.4 | (2·P·T + 4·L·d·T²)·NFE / (MFU · peak) |
 | decoder (conv upsampler) | 4.4 | 2·P·latent cells·touches / (MFU · peak) |
 | overlay composite | 4.0 | design parameter |
 | scan-out + panel | 20.0 | design parameter |
-| **total** | **114** | target < 250 ms — PASS at MFU 0.15 (band 0.075-0.3 → 57-228 ms) |
+| **total** | **121** | target < 250 ms — PASS at MFU 0.15 (band 0.075-0.3 → 96-171 ms) |
 
 Two numbers, not one:
 
-- **Pipeline latency 114 ms** (this table) — the time from the newest camera frame used to the photons for the
+- **Pipeline latency 121 ms** (this table) — the time from the newest camera frame used to the photons for the
   newest frame of the chunk.
 - **Information age ~300 ms mean, ~450 ms worst** — because with per-frame conditioning a frame
   waits in a chunk until the chunk is played. That contract is an assumption of this design, not a
@@ -113,35 +111,40 @@ pixel wall forces.
 
 ## 4. Compute budget and the pixel wall
 
-**Peak convention.** NVIDIA publishes "AI TOPS" with sparsity. The model therefore never compares two
-absolute peaks: each candidate is scored as a ratio to the anchor's peak, so a dense-equivalent run
-halves every peak and returns exactly the same verdict. That property is checked in
-`evidence/budget-dense.txt` rather than asserted. A candidate whose vendor publishes no INT8 figure
-(Thor) is marked `*` in the table and carries its derivation in the config note.
+**Peak convention.** NVIDIA publishes "AI TOPS" with sparsity, and every candidate here uses that
+convention. There is no measured anchor: every time is the config's arithmetic divided by an assumed
+MFU. `--dense` halves every peak; that is a different absolute assumption and it changes verdicts —
+in `evidence/budget-dense.txt` Orin NX fails latency at 347 ms. The tool also re-runs every check at
+both ends of the MFU band and prints any verdict that flips. A candidate whose vendor publishes no INT8
+figure (Thor) is marked `*` in the table and carries its derivation in the config note.
+
+"fps" below is the sustained rate with encoder, generator and decoder run back to back on one module;
+"rail" is module plus peripherals after DC-DC loss, checked against the 150 W ceiling in `00-scope.md`.
 
 `evidence/budget-legacy-base.txt`, generated layer 512×288 @ 24 fps, 8-frame chunks, NFE 2:
 
-| hardware | chunk | capacity | pipeline | verdict |
-|---|---|---|---|---|
-| Orin NX 16 GB | 85 ms | 94 fps | 192 ms | PASS |
-| AGX Orin 64 GB | 31 ms | 259 fps | 114 ms | PASS |
-| Thor T5000 | 17 ms | 486 fps | 94 ms | PASS compute, FAIL thermal at 130 W without a 0.18 °C/W sink |
+| hardware | chunk | fps | pipeline | rail | verdict |
+|---|---|---|---|---|---|
+| Orin NX 16 GB | 111 ms | 59 | 208 ms | 42 W | PASS; latency flips inside the MFU band |
+| AGX Orin 64 GB | 40 ms | 161 | 121 ms | 82 W | PASS |
+| Thor T5000 | 22 ms | 303 | 98 ms | 161 W | FAIL thermal (needs 0.18 °C/W at 130 W), FAIL power |
 
-`evidence/budget-legacy-thor.txt`, 640×360 @ 30 fps, 4-frame chunks, NFE 1: AGX Orin 114 ms and Thor
-92 ms, both PASS.
+`evidence/budget-legacy-thor.txt`, four cameras, 640×360 @ 30 fps, 4-frame chunks, NFE 1: AGX Orin
+15 ms chunk and 89 ms pipeline, PASS; Thor 8 ms and 79 ms, FAIL power (166 W on the rail).
 
 `evidence/budget-panel-native.txt`, the naive design — generate 1920×1080 @ 30 fps directly:
 
-| hardware | chunk | capacity | pipeline | verdict |
+| hardware | chunk | fps | pipeline | verdict |
 |---|---|---|---|---|
-| AGX Orin 64 GB | 2208 ms | 4 fps | 2348 ms | FAIL fps, latency |
-| Thor T5000 | 1175 ms | 7 fps | 1283 ms | FAIL fps, latency, thermal |
-| RTX 5090 (bench) | 290 ms | 28 fps | 370 ms | FAIL fps, latency, thermal |
+| AGX Orin 64 GB | 4112 ms | 1.9 | 4249 ms | FAIL fps, latency |
+| Thor T5000 | 2187 ms | 3.6 | 2293 ms | FAIL fps, latency, thermal, power |
+| RTX 5090 (bench only) | 540 ms | 15 | 620 ms | FAIL fps, latency, thermal, power (667 W) |
 
 The wall is arithmetic and it bites twice. Cost grows with output pixels × frames, and the attention
-term grows with the square of the token count: at 512×288×8 the generator is 1.28 TFLOP per chunk,
-while at 1920×1080×8 the same model needs 12.5 TFLOP of linear work plus **81 TFLOP of attention**
-for 65,280 tokens. No 60 W module absorbs that, and even a 575 W desktop card only reaches 28 fps.
+term grows with the square of the token count: at 512×288×8 the generator is 1.67 TFLOP per chunk,
+while at 1920×1080×8 the same model needs 12.5 TFLOP of linear work plus **157 TFLOP of attention**
+for 65,280 tokens over two evaluations. On AGX Orin one chunk takes 4.1 s against the 267 ms that 8
+frames at 30 fps allow (about 15× over), and even a 575 W desktop card only reaches 15 fps.
 The conclusion is not "buy a bigger GPU" — it is "do not generate pixels you can compute".
 
 ## 5. Hybrid renderer — the design that fits the budget
@@ -163,7 +166,7 @@ static world, and the baked layer is exactly the static world. The generated lay
 right about things that move, which is where the camera features are strongest.
 
 Cost accounting (design estimate, measured in E5): layer 1 is ~0.5-2 ms per frame on the module's
-GPU at 720p (fill-rate bound); layer 2 is the 77 ms chunk from `evidence/budget-legacy-base.txt`; layer 3 is
+GPU at 720p (fill-rate bound); layer 2 is the 40 ms chunk from `evidence/budget-legacy-base.txt`; layer 3 is
 under 2 ms.
 
 ## 6. Degradation ladder

@@ -14,7 +14,7 @@ it.
 | capability | FSD-class requirement | this repository | gap |
 |---|---|---|---|
 | perception | learned, fleet-trained, multi-camera, 3D | open ViT encoder + a 2K analyser budget | a trained perception stack and its labels |
-| localisation | cm-decimetre, map-anchored, GNSS-denied capable | EKF at 2 Hz-50 Hz, 2 m RMSE at 1 Hz GNSS | map matching, visual-inertial odometry, HD map |
+| localisation | cm-decimetre, map-anchored, GNSS-denied capable | EKF at 2 Hz-50 Hz, 0.9 m RMSE at 1 Hz GNSS in one seeded simulation (`evidence/sim.txt`) | map matching, visual-inertial odometry, HD map |
 | planning | behaviour over seconds, rule + learned | single-lane path from a polyline | prediction, intersections, unprotected turns |
 | control | 100 Hz, actuator-aware, validated | Stanley + PID at 50 Hz | actuator characterisation, system identification |
 | redundancy | dual compute, dual power, fail-operational | one box, one IMU | a second channel and a failover policy |

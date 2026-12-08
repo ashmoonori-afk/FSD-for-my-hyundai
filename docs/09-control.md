@@ -82,6 +82,9 @@ openpilot applies to its steering integrator (O9).
 | `OVERRIDE` | driver torque > 2 N·m → command **zeroed in ≤ 20 ms (one frame)** | brake pressed → immediate |
 | `FAULT` | command zeroed in one frame | command zeroed, hazard request |
 
+Note: this table is a proposed state machine; none of it is implemented (no driver-torque input, no
+supervisor).
+
 The 5 m/s floor is openpilot's (`latcontrol_pid.py` freezes its integrator below 5), reused because the
 reason is physical: at parking speed the wheel angle says almost nothing about curvature.
 
@@ -99,7 +102,7 @@ WARN  if TTC < 2.5 s  or  d < d_req + 8 m
 BRAKE if TTC < 1.6 s  or  d < d_req
 ```
 
-Two details decide whether this stops a car or merely announces the crash.
+Two details decide whether this brakes in time or merely announces the crash.
 
 - **The stopping distance uses the ego's own speed**, minus what the lead travels during the reaction
   second. Using only the closing speed under-estimates the distance; in simulation that version
@@ -109,7 +112,10 @@ Two details decide whether this stops a car or merely announces the crash.
   0.7 m/s² request at 45 m that never escalated.
 
 With both fixed, the simulated approach (20 m/s toward a 12 m/s lead, 45 m gap, lead braking at
-3 m/s²) requests braking at **0.18 s** and stops with a **1.4 m** minimum gap.
+3 m/s²) requests braking at **0.18 s** and has **no contact over the 15 s run**, with a 1.4 m minimum
+gap. The run ends on its time limit with the ego still moving at 0.03 m/s, so it does not show a
+complete stop (`evidence/sim.txt`). The AEB law gets one simulated range; there is no sensor fusion
+or second source in the loop.
 
 **Lane departure warning.** Distance from the lane centre `y_l`, half-width `w_l`:
 

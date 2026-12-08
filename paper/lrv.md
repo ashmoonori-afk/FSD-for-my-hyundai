@@ -1,10 +1,13 @@
 # A compute-and-sensor retrofit for a legacy car: generated display, fused localisation, and a driver assistant
 
-*Working paper, v0.2 — 2026-12-08. Everything numeric in this paper is either arithmetic on a config
-(`tools/budget.mjs`), a closed-form control law evaluated in `tools/sim.mjs`, or an open-source
-component cited by pin. No figure is taken from a secondary write-up.*
+*Working paper, v0.3 — 2026-12-08.  v0.3 corrects the estimator, controller and budget results after a
+review found scoring, covariance and cost-model errors; every number below was regenerated.*
 
-## Abstract (our result; numbers from evidence/sim.mjs)
+*Everything numeric in this paper is either arithmetic on a config (`tools/budget.mjs`), a
+closed-form control law evaluated in `tools/sim.mjs`, or an open-source component cited by pin or
+marked unpinned. No figure is taken from a secondary write-up.*
+
+## Abstract (our result; numbers from evidence/sim.txt)
 
 Modern driver displays have moved from drawing what perception outputs to generating pixels from a
 learned feature trunk. We ask what it takes to put such a display — and, above it, a driver assistant —
@@ -15,12 +18,12 @@ assistant retrofit and states which one can be made safe; (2) a first-principles
 generative display, which shows that cost scales with output pixels and with the square of latent
 token count, making 1080p generation infeasible on a 60 W module; (3) a hybrid renderer that bakes the
 static world and generates only the dynamic layer; (4) an extended Kalman filter over a kinematic
-bicycle fusing GNSS, wheel speed, a gyro, vision heading and lidar landmarks, with an honest result —
-at 1 Hz GNSS the filter does not beat the position sensor, but it produces the 50 Hz state, outlier
-rejection and covariance the assistant requires; and (5) a controller set — Stanley with tyre-limited
-feed-forward, longitudinal PID, and an AEB law that retires the ego's kinetic energy — validated in
-simulation. We state the result we did not get and why, and we refuse the claim a retrofit cannot
-support: public-road autonomy.
+bicycle fusing GNSS, wheel speed, a gyro and vision heading (a lidar landmark update is implemented
+but not exercised), which in one seeded simulation improves on raw 1 Hz GNSS by about 2.4× and
+produces the 50 Hz state, outlier rejection and covariance the assistant requires; and (5) a
+controller set — Stanley with tyre-limited feed-forward, longitudinal PID, and an AEB law that retires
+the ego's kinetic energy — exercised in simulation, not validated on hardware. We state the results
+we did not get and why, and we refuse the claim a retrofit cannot support: public-road autonomy.
 
 ## 1. Introduction
 
@@ -31,11 +34,11 @@ the display" but "what is the smallest system that is honest about what it can s
 The paper is organised around three claims, each with its own evidence:
 
 - **Contribution 1 — the display is a cost problem, not a model problem.** A 48M-parameter conditional generator
-  fits a 60 W module at 512×288; the same model at 1080p needs ~70× the compute.
-- **Contribution 2 — the assistant needs a filter, but the filter's value is not position accuracy.** It is rate,
-  outlier rejection and covariance.
-- **Contribution 3 — actuation is the line that cannot be crossed by a retrofit.** The architecture makes that
-  line structural, not a policy.
+  fits a 60 W module at 512×288; the same model at 1080p needs ~84× the compute per chunk.
+- **Contribution 2 — the assistant needs a filter for rate, outlier rejection and covariance**, and in
+  simulation it also improves position accuracy.
+- **Contribution 3 — actuation is the line that cannot be crossed by a retrofit.** The proposed
+  architecture would make that line a hardware property; nothing of it is built here.
 
 ## 2. Background and related work
 
@@ -72,8 +75,8 @@ panel                       + steering / brake interface, alarms
 no actuator path            hardware safety gate
 ```
 
-The T0 build is the one in `docs/03`. The T1 build adds the estimator (`§4`), the controllers
-(`§5`) and the safety gate (`§5.4`). The boundary is a hardware property: T0 has no write path to the
+The T0 build is the one in `docs/03`. The proposed T1 build adds the estimator (`§4`), the controllers
+(`§5`) and a safety gate (`§5.4`, not implemented). The boundary is a hardware property: T0 has no write path to the
 car's network at all.
 
 ### 3.1 The display cost model
@@ -82,14 +85,15 @@ For a chunk of `T = (W/16)(H/16)·F` latent tokens, an `L`-layer transformer of 
 parameters:
 
 ```
-F_work = 2·P·T·NFE + 4·L·d·T²
+F_work = (2·P·T + 4·L·d·T²)·NFE
 B      = 2·P·NFE + 2·T·d·2
 t      = max( F_work / (MFU·peak),  B / (0.6·bandwidth) )
 ```
 
 with MFU an assumption we print and sweep. At 48M parameters, 512×288, 8 frames, NFE 2, MFU 0.15:
-1.77 TFLOP per chunk, 31 ms on AGX Orin. At 1920×1080 the same model needs 12.5 TFLOP of linear work
-and **81 TFLOP of attention**; every embedded candidate and even a 575 W desktop card fail.
+2.05 TFLOP per chunk including encoder and decoder, a 40 ms generator chunk on AGX Orin. At 1920×1080
+the same model needs 12.5 TFLOP of linear work and **157 TFLOP of attention**; every embedded
+candidate and even a 575 W desktop card fail (`evidence/budget-panel-native.txt`).
 
 ### 3.2 Hybrid rendering
 
@@ -98,33 +102,34 @@ layer that is composited over it; the intent overlay is drawn analytically with 
 This is what makes a large, stable picture affordable, and it anchors the generator so its failure
 modes do not repaint the street.
 
-## 4. Localisation (evidence/sim.mjs)
+## 4. Localisation (evidence/sim.txt)
 
 ### 4.1 Model
 
 State `x = [px, py, yaw, v, r, b_g, b_a]`. Motion is a kinematic bicycle with gyro and accelerometer
-biases; measurements are GNSS position, wheel speed, gyro, vision heading (lane-based) and lidar
-landmarks in range/bearing. The EKF uses analytic Jacobians and a χ² innovation gate; a rejected
+biases; the gyro reads `r + b_g`. Measurements are GNSS position, wheel speed, gyro and vision heading
+(lane-based); a lidar range/bearing update exists but no scene uses it. The EKF uses analytic
+Jacobians, a full Joseph covariance update and a χ² innovation gate; a rejected
 update inflates the covariance slightly so a period of model error cannot lock the filter out of its
 own corrections.
 
 ### 4.2 Result
 
-490 m road with a 90° bend, 15 m/s, 1 Hz GNSS at 1.5 m σ, 50 Hz wheel, 50 Hz gyro with 0.02 rad/s
-bias, 16 Hz vision heading at 3°:
+490 m road with a 90° bend, 15 m/s, 1 Hz GNSS at 1.5 m σ, 50 Hz wheel, 25 Hz gyro with 0.02 rad/s
+bias, 16.7 Hz vision heading at 3°, seed 7; the estimate at time t is scored against the truth at t:
 
-| configuration | position RMSE |
-|---|---|
-| raw GNSS | 2.19 m |
-| fused, raw sensors | 2.52 m |
-| fused, calibrated IMU and 1.5° heading | 1.94 m |
-| fused, three 56 m GNSS jumps | 1.14 m on the clean stretch; all jumps gated |
+| configuration (window scored) | raw GNSS | fused |
+|---|---|---|
+| raw sensors (40 s) | 2.19 m | 0.93 m |
+| calibrated IMU and 1.5° heading (40 s) | 2.19 m | 0.89 m |
+| three 56 m GNSS jumps (the 10 s before the first) | 2.31 m | 1.48 m |
 
-The filter does not beat the position sensor, and we say so. The binding error is heading; 1.5° at
-15 m/s is 0.4 m/s of lateral drift, which averaging GPS cannot recover. What the filter provides is
-the 50 Hz state, the outlier gate, and the covariance that the safety logic reads.
+Each jump is refused individually and the next ordinary fix is accepted. v0.2 reported that the
+filter did not beat GNSS; that came from dividing the error by the wrong sample count, dropping the
+measurement term from the covariance update and modelling the gyro bias with the wrong sign. This is
+one seeded simulation of a smooth road, not a field result.
 
-## 5. Control (evidence/sim.mjs)
+## 5. Control (evidence/sim.txt)
 
 ### 5.1 Lateral
 
@@ -139,7 +144,8 @@ cross-track within 5 s, holding **1.2 cm**, with the steering on its limit for 0
 ### 5.2 Longitudinal
 
 PID on speed error plus a headway feed-forward, clamped to `[−4, +2] m/s²` and `3 m/s³`, integrator
-frozen on override, long saturation or hot brakes.
+frozen on override, long saturation or hot brakes. The tracking scene starts at the target speed, so
+it exercises this loop only lightly; it is not a validated longitudinal controller.
 
 ### 5.3 Emergency braking
 
@@ -151,28 +157,36 @@ a_cmd = −min(a, v²/(2·max(d−d0, 0.1)))
 
 Two formulations failed before this one: using closing speed for the stopping distance braked too
 late and hit the lead; scaling the request by closing speed produced a gentle request that never
-escalated. The published form brakes at **0.18 s** and stops with a **1.4 m** gap.
+escalated. The published form requests braking at **0.18 s** and has no contact over the 15 s run
+(minimum gap 1.4 m); the run ends on its time limit with the ego at 0.03 m/s, so it does not show a
+complete stop. AEB sees one simulated range.
 
-### 5.4 The safety gate
+### 5.4 The safety gate (proposed, not implemented)
 
-Steering and brake commands leave through a microcontroller that enforces per-car limits and a
-watchdog, in the pattern of [O12]. The application cannot bypass it, and the estimator can inhibit
-the controller before it asks (`trace(P_pos) > (3 m)²`, invented-support fraction, lane disagreement).
+The proposal: steering and brake commands leave through a microcontroller that enforces per-car
+limits and a watchdog, in the pattern of [O12], and the estimator inhibits the controller before it
+asks. No gate firmware, driver-override input or supervisor exists in this repository, and the
+override requirement is itself undecided (`docs/09` §3 fades assist over 0.3 s; `docs/10` §2 asks for
+zero within 20 ms).
 
-## 6. Closing the loop, and what 2K costs (evidence/sim.mjs)
+## 6. Closing the loop, and what 2K costs (evidence/sim.txt)
 
-### 6.1 E5 — filter and controller together
+### 6.1 Filter and controller together (a simulation, not one of the E1-E10 experiments)
 
-Running Stanley on the fused state (10 m/s, 1 m initial offset) converges in every sensor regime we
-tested: **0.37 m** final cross-track on the raw set (0.02 rad/s gyro bias, 3° heading), 0.19 m on a
-calibrated one. An earlier draft reported 1.77 m at 3° and concluded that the loop was limited by
-heading quality. That was wrong, and the cause is instructive: the filter's covariance update was
-missing the `K·R·Kᵀ` term, so P shrank faster than the error, the innovation gate rejected the
-corrections that would have fixed the heading, and the loop was blamed for the filter's defect.
+Stanley runs on the fused state (10 m/s, 1 m initial offset), and assist is dropped while the
+position sigma is at or above 1.5 m; with assist off the simulated car coasts with the wheel
+straight, because there is no driver model. With the raw sensor set (seed 5) the car stays within
+**1.07 m** after 5 s and ends at 5 cm, with assist inhibited on 19 % of steps. With the calibrated set
+(seed 6) assist is inhibited on 83 % of steps and the car leaves the road in the bend (**52 m** off at
+the end). The seed-4 heading sweep (`evidence/heading-sweep.txt`) shows the same pattern: 3° ends
+0.32 m off, while 1.5°, 0.5° and 0.2° end 9.8 m, 25.7 m and 16.7 m off.
 
-The corrected lesson is smaller and more useful: **a covariance that lies is worse than a sensor that
-is noisy**, because the gate built on it systematically refuses the fix. It is also why every number
-in this repository carries the test that can change it — this one did.
+Two earlier drafts reported otherwise: v0.2 that the loop was limited by heading quality, and the
+next revision that it converged in every regime. Both rested on filter defects, first a covariance
+missing `K·R·Kᵀ` and then a gyro modelled as rate minus bias. With both corrected, **the loop is
+limited by when the health guard allows it to act**, not by heading quality: the 1.5 m threshold sits
+at the filter's typical position sigma at 1 Hz GNSS. The threshold, the GNSS rate and what the car
+should do while assist is off are open decisions, not tuning.
 
 ### 6.1b E6 — authority scheduled on the estimate
 
@@ -200,10 +214,12 @@ For analysis, token count decides and resolution only sets it through the patch 
 
 | analyser | tokens | TFLOP/frame | AGX Orin | Thor |
 |---|---|---|---|---|
-| 2K, patch 16 | 14,400 | 10.74 | 4 fps | 8 fps |
-| 2K, patch 32 | 3,600 | 1.70 | 38 fps | 70 fps |
+| 2K, patch 16 | 14,400 | 10.72 | 3.8 fps | 7.2 fps |
+| 2K, patch 32 | 3,600 | 1.68 | 24.5 fps | 46.1 fps |
 
-For generation, 2K is out of reach on every candidate (69 TFLOP per 4-frame chunk, 1-5 fps). The
+Rates are sustained, with encoder and decoder counted (`evidence/budget-analysis-2k*.txt`). For
+generation, 2K is out of reach on every candidate (69 TFLOP per 4-frame chunk, 0.9-4.5 fps,
+`evidence/budget-generation-2k.txt`). The
 display therefore stays at 512×288-640×360 and is upscaled.
 
 ## 7. Coupling the display to the assistant
@@ -220,11 +236,13 @@ rule is what makes a system with a hallucinating renderer safe to put next to a 
 
 ## 8. What we did not get (our result)
 
-- **No gain in position accuracy.** Stated in §4.2. The lever is heading quality, not the filter.
-- **No closed loop that beats the calibrated case.** E5 converges with a calibrated heading source and
-  stalls at 1.95 m with the raw one; the fix is a sensor, not a gain.
+- **No closed loop that holds the road with a calibrated sensor set.** §6.1: the health guard turns
+  assist off most of the time and the car coasts out of the bend.
+- **No demonstrated stop.** The AEB scene avoids contact for 15 s but ends with the ego still moving.
+- **No safety mechanism.** The gate, override and two-source braking in `docs/10` are proposals; none
+  is implemented or tested.
 - **No public-road claim.** ISO 26262, actuator characterisation, redundancy and type approval are all
-  out of reach for a retrofit; §5.4 and `docs/10` say which faults are covered and which are not.
+  out of reach for a retrofit; §5.4 and `docs/10` say which faults the proposal targets.
 - **No photorealistic display at panel resolution.** The budget says a 60 W module renders a small
   generated layer; the hybrid renderer is the workaround, not a solution.
 
@@ -232,9 +250,9 @@ rule is what makes a system with a hallucinating renderer safe to put next to a 
 
 A legacy car can carry a generated display and a driver assistant if the design separates what it can
 know from what it can do. The display is a cost problem solved by baking and generating less. The
-assistant is a filtering problem whose value is rate and robustness, not accuracy. Actuation is the
-line a retrofit cannot cross, and making that line a hardware property — rather than a promise in a
-README — is the part worth developing.
+assistant is a filtering problem, and in simulation its closed loop is limited by when the health guard
+lets it act. Actuation is the line a retrofit cannot cross, and making that line a hardware property —
+rather than a promise in a README — is the part worth developing; it is not developed here.
 
 ## References
 

@@ -16,12 +16,16 @@ without a manufacturer".
 T1 is a safety-related function. That sentence is not a formality: it means ISO 26262 applies, and a
 retrofit assembled by one person cannot satisfy it. The honest framing is:
 
-- **bench and closed-course work**: fully in scope, and what this repository supports;
+- **bench and closed-course work**: in scope as design work; this repository contains no hardware,
+  firmware or vehicle interface for it;
 - **public road**: out of scope until a manufacturer or an approved modifier owns the safety case.
 
-## 2. Why the architecture is safe-by-construction where it can be — design decision
+## 2. Proposed safety properties — design decision, not implemented
 
-Four properties are built in, not bolted on:
+Four properties are proposed for T1. **None of them is implemented or tested here.** There is no gate
+firmware, no driver-override input, no supervisory state machine and no connected sensor; the
+simulator gives the tracking controller the true pose and gives AEB a single simulated range
+(`tools/sim.mjs`). The list is a requirement for future work, not a description of this code:
 
 1. **A hardware gate, not an application gate.** The steering and brake commands leave the computer
    through a separate microcontroller that applies per-car limits and a watchdog, in the pattern
@@ -32,7 +36,8 @@ Four properties are built in, not bolted on:
    more than 4° (`08-fusion.md` §3, §5). A controller that never receives a bad state cannot emit a
    bad command.
 3. **The driver always wins, in one frame.** Torque above 2 N·m on the wheel, or any brake press,
-   takes the command to zero within 20 ms. Not "fades", not "asks": zero.
+   takes the command to zero within 20 ms. Not "fades", not "asks": zero. `09-control.md` §3 uses
+   the same contract; neither is implemented.
 4. **Every command is bounded twice** — once by the controller's own clamp, once by the gate's
    per-car table. A software bug has to defeat both to move the car wrongly.
 
@@ -48,7 +53,7 @@ Four properties are built in, not bolted on:
 
 That table is the reason the README says T1 is a **research bench**, not a product.
 
-## 4. The fault tree this design does address — design decision
+## 4. The fault tree this design proposes to address — design decision, not implemented
 
 ```
 loss of steering assist ─┬─ estimator invalid ─────────► inhibit (trace P, support mask)
@@ -60,8 +65,9 @@ loss of braking ─────────┬─ AEB false positive ───�
                          └─ driver override ──────────► immediate, and logged
 ```
 
-The "two-source confirmation" line is the one that matters in practice: a brake request is issued
-only when the lidar range and the camera's lead-vehicle range agree within 1.5 m. A hallucinated lead
+The "two-source confirmation" line is the one that would matter in practice: a brake request would be
+issued only when the lidar range and the camera's lead-vehicle range agree within 1.5 m. That is a
+requirement; the simulated AEB scene uses one range and does not test it. A hallucinated lead
 in the generated picture cannot brake the car, because the generated picture is not an input to the
 assistant at all — it is an output.
 

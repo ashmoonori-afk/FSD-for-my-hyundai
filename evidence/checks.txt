@@ -1,7 +1,7 @@
 # verification log
 
-gated commit: e25357aedec6fef1b4a49453c5ee24f3762867e1
-gated tree:   4058507097983f4d7a3292d65b5587fb60594317
+gated commit: 9e8b677e85f4376cbea737a624e4426185a9cf34
+gated tree:   6742b410c11a9c94cd5314997046d312798512f7
 
 This file and the other evidence/ captures are the only changes committed after the gated tree.
 
@@ -34,7 +34,7 @@ all 23 checks passed
 EXIT=0
 
 ## node tools/verify.mjs
-claims OK — 32 claims, 15 sources, 9 standards, 112 inline citations, all snapshots present
+claims OK — 32 claims, 15 sources, 9 standards, 113 inline citations, all snapshots present
 coverage: every ledger claim resolves to a source and a snapshot; every standard and open-source id resolves;
           every section that states a measured quantity cites arithmetic evidence or a design marker;
           every block in docs/01 and docs/06 does too, on its own or through a cited heading.
@@ -45,7 +45,7 @@ not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and REA
 EXIT=0
 
 ## node tools/linkcheck.mjs .
-links OK — 120 relative links across 22 markdown files
+links OK — 132 relative links across 22 markdown files
 EXIT=0
 
 ## node tools/limits-check.cjs
