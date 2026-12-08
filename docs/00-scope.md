@@ -6,6 +6,16 @@ This repository is a **design**, not a product and not a build log. It answers o
 > and software would let it show a Tesla-Reality-View-style generated drone view — and where does
 > that break?
 
+## Two tiers
+
+| tier | adds | can it move the car | where it may run |
+|---|---|---|---|
+| **T0 — display** | compute, power, cooling, panel, read-only taps | no | passenger or parked use |
+| **T1 — assistant** | forward and surround cameras, lidar, GNSS/IMU, wheel odometry, steering and brake interfaces, alarms | yes, through a hardware gate | bench and closed course only |
+
+Everything in T1 is in addition to T0; the display is not thrown away, it becomes the assistant's
+HMI. `docs/10-actuation-safety.md` is the safety case, and it is the reason the tiers are separate.
+
 ## What "compute only" means here
 
 Allowed, because it does not change how the car drives:

@@ -1,7 +1,9 @@
 # legacy-reality-view
 
-A design for putting a Tesla-Reality-View-style **generated drone view** into a legacy car by adding
-compute only — no surround-camera retrofit, no steering or braking interface, no new sensors.
+A design for putting a Tesla-Reality-View-style **generated drone view** — and, in the second tier, a
+**driver assistant** — into a legacy car. Two tiers, one boundary: T0 adds compute only and cannot
+move the car; T1 adds cameras, lidar, GNSS/IMU, wheel odometry and steering/brake interfaces, and is a
+closed-course research bench, not a product.
 
 The work starts from what Tesla shipped in FSD v15 in November 2026 and asks the two questions that
 matter if you are not Tesla: *what is actually disclosed*, and *what breaks when you try to do it on
@@ -21,6 +23,10 @@ a car that was never wired for it*. The design itself is ours: every number is a
 | [05 — software](docs/05-software-pipeline.md) | processes, time base, the data bootstrap loop, evaluation |
 | [06 — safety and law](docs/06-safety-legal.md) | hazards, controls, Korean road law, privacy |
 | [07 — roadmap](docs/07-roadmap-and-experiments.md) | ten experiments and five ways the design dies |
+| [08 — fusion](docs/08-fusion.md) | the EKF, its measurement set, and what it actually buys |
+| [09 — control](docs/09-control.md) | Stanley, longitudinal PID, AEB/FCW/LDW equations, head-unit UI |
+| [10 — actuation safety](docs/10-actuation-safety.md) | the safety case for a retrofit that can steer |
+| [paper](paper/lrv.md) | the whole system as a working paper |
 | [claims](research/claims.md) | every claim with a status and a source id |
 | [sources](research/sources.md) | S1-S15 with snapshots |
 
@@ -45,6 +51,8 @@ The figures below are reproduced from `evidence/budget-*.txt`; every other numbe
 ## Quick start
 
 ```bash
+node tools/sim.mjs                                           # estimator, tracking, AEB scenarios
+node tools/test.mjs                                          # 15 assertions; a red line names the failure
 node tools/budget.mjs --config configs/legacy-base.json     # base car, AGX Orin class
 node tools/budget.mjs --config configs/legacy-thor.json     # 4 cameras, Thor class
 node tools/budget.mjs --config configs/panel-native.json    # the naive 1080p design
@@ -53,7 +61,7 @@ node tools/verify.mjs                                       # citation gate
 node tools/linkcheck.mjs .                                  # relative link gate
 ```
 
-No dependencies. Node 22 or newer.
+No dependencies. Node 22 or newer. The simulator is deterministic, so the printed numbers reproduce.
 
 ## The short version of the result
 
@@ -88,8 +96,10 @@ Read this list before anything else in the repository:
 5. **Not a benchmark.** Every budget number is arithmetic on a config with an assumed MFU, printed
    with a ±2× band. The first experiment (E1 in `docs/07-roadmap-and-experiments.md`) exists to
    replace the assumption with a measurement on the real module.
-6. **Not finished.** This is the design and the budget, not a working renderer. The roadmap names
-   what would falsify it.
+6. **Not finished.** This is the design, the budget, an estimator and a controller — not a working
+   renderer and not a tested vehicle. The roadmap names what would falsify it.
+7. **T1 does not make the car autonomous.** It is a bench and closed-course system: the steering and
+   brake path exists, the safety case for a public road does not.
 
 ## Layout
 

@@ -34,6 +34,10 @@ valid status, or when a claim row has no source.
 | C21 | Hands-on testers report a latency around one second under v15 | public | [S10] |
 | C29 | Jetson Orin NX 16GB is rated 100 TOPS with 102.4 GB/s at 10-40 W; AGX Orin 64GB is rated 275 TOPS with 204.8 GB/s at 15-60 W | public | [S7] |
 | C30 | Jetson Thor T5000 is rated 2070 FP4 TFLOPS sparse with 128 GB at 273 GB/s and 40-130 W | public | [S8] |
+| C32 | openpilot fuses GPS, gyro, wheel speed, camera odometry and lane points in a Kalman filter over a single-track model | public | [O9] |
+| C33 | openpilot converts a desired curvature to a steering angle and closes the loop with a PID plus torque feed-forward | public | [O9] |
+| C34 | openpilot's lane-departure warning is a threshold function (31 mph, 1.08 m, 0.1 probability, 5 s blinker cooldown) | public | [O9] |
+| C35 | OpenRocket is GPL-3.0, so its code cannot enter this MIT repository | public | [O10] |
 | C31 | "STF" is not a Tesla term; this project uses it only as the request's shorthand for the shared spatial-temporal feature trunk (UVE plus its two heads) | inferred | [S1][S2] |
 
 ## How to read the numbered figures

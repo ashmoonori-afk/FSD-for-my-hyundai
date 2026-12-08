@@ -13,6 +13,11 @@ commit that was current on 2026-12-08, so a build can pin exactly what was revie
 | O6 | gsplat: CUDA Gaussian-splat rasteriser | https://github.com/nerfstudio-project/gsplat | Apache-2.0 | 512d366 | the baked static layer in `docs/03` §5 |
 | O7 | nuScenes devkit: evaluation data and calibration tooling | https://github.com/nutonomy/nuscenes-devkit | **NOASSERTION** (dataset terms are non-commercial) | b40adc4 | evaluation only; never shipped, never used to train a product |
 | O8 | ONNX Runtime: the deployment runtime for the quantised graph | https://github.com/microsoft/onnxruntime | MIT | 103bddc | inference on the module |
+| O9 | openpilot: Kalman localisation, lateral/longitudinal control, lane-departure logic | https://github.com/commaai/openpilot | MIT | master 2026-12-08 | the architecture of `docs/08` and `docs/09`; no code copied |
+| O10 | OpenRocket: simulation architecture and validation habit | https://github.com/openrocket/openrocket | **GPL-3.0** | unstable 2026-12-08 | reference only — GPL is incompatible with this MIT repo; no code taken |
+| O11 | baksmali/smali: Android DEX analysis | https://github.com/JesusFreke/smali | NOASSERTION (see repo) | — | offline analysis of a head unit, never a build step |
+| O12 | panda: the hardware safety layer | https://github.com/commaai/panda | MIT | master 2026-12-08 | the safety-gate pattern in `docs/10` |
+| O13 | opendbc: per-car CAN definitions | https://github.com/commaai/opendbc | MIT | master 2026-12-08 | the shape of the car interface; our car still needs its own DBC |
 
 ## Licences that constrain what this project may become
 
