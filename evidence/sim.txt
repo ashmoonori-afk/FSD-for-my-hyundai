@@ -1,0 +1,13 @@
+scene 1 — estimator: truth on the road, noisy sensors
+  clean run: GNSS-only RMSE 2.193 m -> fused 2.516 m (0.87x)
+  with 3 x 56 m GNSS jumps: 3 injected, 59 updates rejected, fused RMSE on the clean stretch 1.144 m
+  calibrated IMU (0.005 rad/s) + 1.5° heading: fused RMSE 1.937 m (1.13x GNSS), 60 rejected
+
+scene 2 — tracking: Stanley on the true pose, tyre-limited plant
+  start 2 m off the path
+  max cross-track after 5 s 0.033 m, final -0.012 m
+  steering saturated 0.9 % of steps
+
+scene 3 — AEB: 20 m/s toward a lead at 12 m/s, 45 m gap, lead brakes at 3 m/s² after 2 s
+  brake request at 0.18 s, minimum gap 1.4 m, collisions 0
+EXIT=0

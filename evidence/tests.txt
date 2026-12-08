@@ -1,0 +1,20 @@
+estimator
+  ok   position RMSE stays within 1.5x of raw GNSS (parity, not magic)
+  ok   three 56 m GNSS jumps are all gated out
+control
+  ok   Stanley settles inside 10 cm after 5 s
+  ok   Stanley does not saturate for more than 5 % of steps
+  ok   cross-track is +1 m when the car sits 1 m left of a +x path
+  ok   AEB requests braking before 3 s
+  ok   AEB stops without contact
+  ok   no brake when the lead is nearly as fast and far away
+  ok   brake when a stopped lead is 8 m ahead at 20 m/s
+  ok   LDW is silent below 31 mph
+  ok   LDW fires beyond the margin above 31 mph
+  ok   LDW is suppressed for 5 s after a blinker
+mathematics
+  ok   2x2 inverse round-trips to identity
+  ok   steering entropy is near zero for a perfectly straight wheel
+
+all tests passed
+EXIT=0

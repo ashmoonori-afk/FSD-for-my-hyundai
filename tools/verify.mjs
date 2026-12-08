@@ -49,21 +49,6 @@ for (const cells of sourceRows) {
   if (!/^https?:\/\//.test(url ?? "")) problems.push(`source ${id} has no http url`);
 }
 
-const claimsText = read(join(root, "research/claims.md"));
-const claimRows = tableRows(claimsText, "C");
-const VALID = new Set(["public", "inferred", "unverified"]);
-let cited = 0;
-for (const cells of claimRows) {
-  const [id, , status, src] = cells;
-  if (!VALID.has(status)) problems.push(`claim ${id} has invalid status "${status}"`);
-  const refs = [...(src ?? "").matchAll(/\[(S\d+)\]/g)].map((m) => m[1]);
-  if (refs.length === 0) problems.push(`claim ${id} has no source`);
-  for (const r of refs) {
-    if (!sourceIds.has(r)) problems.push(`claim ${id} cites unknown source ${r}`);
-    else cited += 1;
-  }
-}
-
 const standardsText = read(join(root, "research/standards.md"));
 const stdRows = tableRows(standardsText, "R");
 const stdIds = new Set();
@@ -90,6 +75,23 @@ for (const cells of osRows) {
 // Reference-only sources: read as background, never used as evidence for a design number.
 const REFERENCE_ONLY = new Set(["S9", "S10", "S11", "S12", "S13", "S14", "S15"]);
 
+const claimsText = read(join(root, "research/claims.md"));
+const claimRows = tableRows(claimsText, "C");
+const VALID = new Set(["public", "inferred", "unverified"]);
+let cited = 0;
+for (const cells of claimRows) {
+  const [id, , status, src] = cells;
+  if (!VALID.has(status)) problems.push(`claim ${id} has invalid status "${status}"`);
+  const refs = [...(src ?? "").matchAll(/\[(S\d+|O\d+|R\d+)\]/g)].map((m) => m[1]);
+  if (refs.length === 0) problems.push(`claim ${id} has no source`);
+  for (const r of refs) {
+    const known = sourceIds.has(r) || stdIds.has(r) || osIds.has(r);
+    if (!known) problems.push(`claim ${id} cites unknown source ${r}`);
+    else cited += 1;
+  }
+}
+
+
 const mdFiles = [];
 function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -100,6 +102,7 @@ function walk(dir) {
   }
 }
 walk(join(root, "docs"));
+walk(join(root, "paper"));
 mdFiles.push(join(root, "README.md"), join(root, "research/claims.md"));
 
 let refsChecked = 0;
@@ -141,7 +144,7 @@ for (const f of mdFiles) {
 
 // Paragraph rule for the two fact-heavy documents: every paragraph states where it comes from, or says
 // that it is advice, a project fact, a design decision, an assumption or an inference.
-const paraRef = /\[S\d+\]|\[R\d+\]|\bC\d+\b|evidence\/|\(advice\)|\(project fact\)|\(design decision\)|\(design inference\)|\(assumption\)|\(measured\)|\(background\)/;
+const paraRef = /\[S\d+\]|\[R\d+\]|\bC\d+\b|evidence\/|\(advice\)|\(project fact\)|\(design decision\)|\(design inference\)|\(assumption\)|\(measured\)|\(background\)|\(our result\)/;
 for (const f of [join(root, "docs/01-research.md"), join(root, "docs/06-safety-legal.md")]) {
   if (!existsSync(f)) continue;
   const text = readFileSync(f, "utf8");
