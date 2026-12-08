@@ -108,6 +108,7 @@ function walk(dir) {
 }
 walk(join(root, "docs"));
 walk(join(root, "paper"));
+walk(join(root, "research"));
 mdFiles.push(join(root, "README.md"), join(root, "research/claims.md"));
 
 let refsChecked = 0;
@@ -126,7 +127,8 @@ for (const f of mdFiles) {
     refsChecked += 1;
     if (!osIds.has(m[1])) problems.push(`${relative(root, f)} cites unknown open-source id ${m[1]}`);
   }
-  if (f.endsWith("claims.md")) continue;
+  // The ledgers themselves have to name every source, including the reference-only ones.
+  if (f.endsWith("claims.md") || f.endsWith("sources.md") || f.endsWith("standards.md") || f.endsWith("open-source.md")) continue;
   // Bare or bracketed S#/C# ids. A range such as S1-S15 names the ledger and is not a citation.
   // Reference-only material may appear only when the id is followed by "(background".
   for (const m of text.matchAll(/(?<![\w-])(S\d+|C\d+)\b(?!-[SC]?\d)/g)) {

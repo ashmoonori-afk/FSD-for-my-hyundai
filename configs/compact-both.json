@@ -1,0 +1,93 @@
+{
+  "name": "compact-both",
+  "description": "Both: 60% tokens kept and a 70% depth early exit.",
+  "cameras": [
+    {
+      "id": "rear",
+      "w": 1280,
+      "h": 720,
+      "fps": 30
+    },
+    {
+      "id": "front",
+      "w": 1920,
+      "h": 1080,
+      "fps": 30
+    }
+  ],
+  "display": {
+    "w": 512,
+    "h": 288,
+    "fps": 24
+  },
+  "render": {
+    "chunk_frames": 8,
+    "nfe": 2,
+    "params_m": 48,
+    "dim": 384,
+    "layers": 12,
+    "mfu": 0.15,
+    "keep": 0.6,
+    "depth": 0.7
+  },
+  "encoder": {
+    "id": "dinov2-s",
+    "params_m": 22.1,
+    "patch": 14,
+    "input_w": 224,
+    "input_h": 392,
+    "hz": 15
+  },
+  "power": {
+    "rail_v": 12,
+    "dcdc_eff": 0.88,
+    "peripherals_w": 12,
+    "standby_w": 0.4,
+    "battery_wh": 840
+  },
+  "thermal": {
+    "ambient_c": 25,
+    "ambient_max_c": 70,
+    "junction_max_c": 95,
+    "theta_ja": 0.35
+  },
+  "stages_ms": {
+    "exposure": 33.3,
+    "capture": 8,
+    "preprocess": 4,
+    "overlay": 4,
+    "scanout": 20
+  },
+  "hardware": [
+    {
+      "id": "orin-nx-16",
+      "tops_int8": 100,
+      "bw_gbs": 102.4,
+      "power_w": 25,
+      "memory_gb": 16,
+      "note": "NVIDIA Jetson Orin NX 16GB, 100 TOPS sparse INT8 (S7)"
+    },
+    {
+      "id": "agx-orin-64",
+      "tops_int8": 275,
+      "bw_gbs": 204.8,
+      "power_w": 60,
+      "memory_gb": 64,
+      "note": "NVIDIA Jetson AGX Orin 64GB, 275 TOPS sparse INT8 (S7)"
+    },
+    {
+      "id": "thor-t5000",
+      "tops_int8": 517,
+      "bw_gbs": 273,
+      "power_w": 130,
+      "memory_gb": 128,
+      "note": "NVIDIA Jetson Thor T5000; INT8 figure derived as a quarter of the 2070 FP4-sparse rating (S8)",
+      "derived": true
+    }
+  ],
+  "peak_convention": "sparse-int8",
+  "decoder": {
+    "params_m": 1.22,
+    "upsample_touches": 4
+  }
+}

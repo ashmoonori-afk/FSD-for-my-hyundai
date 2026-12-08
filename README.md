@@ -149,6 +149,7 @@ diagrams/    architecture.svg
 | [13 — sensor limits](docs/13-sensor-limits.md) | the heading budget, the lane filter, and E6's covariance-scheduled control |
 | [paper (PDF)](paper/legacy-reality-view.pdf) | the whole system as a paper: architecture, EKF equations, results with generated figures, limitations; source `paper/paper.tex`, rebuilt by `sh paper/build.sh` |
 | [working paper](paper/lrv.md) | the earlier markdown draft, superseded by the PDF |
+| [open-source driving](research/open-source-driving.md) | what openpilot/Apollo adopt and refuse, and what compaction buys |
 | [claims](research/claims.md), [sources](research/sources.md) | every claim with a status and a source id |
 
 For numbers, use the saved output in [evidence/](evidence/) rather than figures copied into prose.

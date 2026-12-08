@@ -1,0 +1,65 @@
+# compaction arithmetic
+
+## legacy-base
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 4608 of 4608 kept (patch 16, keep 1, depth 1)
+  generator  linear 2·P·T·NFE  = 0.885 TFLOP
+             attention 4·L·d·T² = 0.391 TFLOP
+  encoder    2·P·T (all cams) = 0.317 TFLOP
+  decoder    2·P·latent cells = 0.18 TFLOP
+  total                        = 1.773 TFLOP per chunk
+  weights 238.6 MB + activations 7.1 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate
+  contract chunk age (per-frame conditioning): 291.7 ms
+
+
+## compact-keep60
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 2765 of 4608 kept (patch 16, keep 0.6, depth 1)
+  generator  linear 2·P·T·NFE  = 0.531 TFLOP
+             attention 4·L·d·T² = 0.141 TFLOP
+  encoder    2·P·T (all cams) = 0.317 TFLOP
+  decoder    2·P·latent cells = 0.18 TFLOP
+  total                        = 1.169 TFLOP per chunk
+  weights 238.6 MB + activations 4.2 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate
+  contract chunk age (per-frame conditioning): 291.7 ms
+
+
+## compact-exit70
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 4608 of 4608 kept (patch 16, keep 1, depth 0.7)
+  generator  linear 2·P·T·NFE  = 0.619 TFLOP
+             attention 4·L·d·T² = 0.274 TFLOP
+  encoder    2·P·T (all cams) = 0.317 TFLOP
+  decoder    2·P·latent cells = 0.18 TFLOP
+  total                        = 1.39 TFLOP per chunk
+  weights 238.6 MB + activations 7.1 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate
+  contract chunk age (per-frame conditioning): 291.7 ms
+
+
+## compact-both
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 2765 of 4608 kept (patch 16, keep 0.6, depth 0.7)
+  generator  linear 2·P·T·NFE  = 0.372 TFLOP
+             attention 4·L·d·T² = 0.099 TFLOP
+  encoder    2·P·T (all cams) = 0.317 TFLOP
+  decoder    2·P·latent cells = 0.18 TFLOP
+  total                        = 0.967 TFLOP per chunk
+  weights 238.6 MB + activations 4.2 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate
+  contract chunk age (per-frame conditioning): 291.7 ms
+
+
+# delay -> control stability (sim scene 8)
+scene 8 — pipeline delay into the control loop (compute becomes precision)
+    0 ms  fixed 6.427 m   scheduled 0.916 m
+   31 ms  fixed 9.037 m   scheduled 1.035 m
+   85 ms  fixed 11.294 m   scheduled 1.209 m
+  150 ms  fixed 15.243 m   scheduled 1.604 m
+scene 7 — E6 closed loop: fixed gain vs covariance-scheduled authority

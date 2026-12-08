@@ -208,6 +208,12 @@ check("linkcheck rejects a code-span path that does not exist", gate("linkcheck.
 check("limits gate rejects swapping L15's blocked status with another row", gate("limits-check.cjs", { file: "docs/02-limits.md", change: (t) => t.replace(/(\| L14 .*\| )partial \|/, "$1blocked |").replace(/(\| L15 .*\| )blocked \|/, "$1partial |") }) === 1);
 check("limits gate rejects an empty confidence cell", gate("limits-check.cjs", { file: "docs/02-limits.md", change: (t) => t.replace(/(\| L4 .*\| )medium (\| mitigated \|)/, "$1 $2") }) === 1);
 
+console.log("delay into the loop");
+const d85s = runE6({ scheduled: true, delayMs: 85 });
+const d85f = runE6({ scheduled: false, delayMs: 85 });
+check("85 ms of pipeline delay keeps the scheduled loop under 1.5 m", d85s.crossTrackRmsAfter15sM < 1.5, `${d85s.crossTrackRmsAfter15sM} m`);
+check("the same delay is worse for the fixed gain", d85f.crossTrackRmsAfter15sM > d85s.crossTrackRmsAfter15sM * 3, `fixed ${d85f.crossTrackRmsAfter15sM} vs scheduled ${d85s.crossTrackRmsAfter15sM}`);
+
 console.log("mathematics");
 const A = [[4, 7], [2, 6]];
 const I2 = mul(A, inv(A));

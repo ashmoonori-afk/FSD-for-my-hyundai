@@ -66,6 +66,9 @@ gates
   ok   linkcheck rejects a code-span path that does not exist
   ok   limits gate rejects swapping L15's blocked status with another row
   ok   limits gate rejects an empty confidence cell
+delay into the loop
+  ok   85 ms of pipeline delay keeps the scheduled loop under 1.5 m
+  ok   the same delay is worse for the fixed gain
 mathematics
   ok   2x2 inverse round-trips to identity
   ok   steering entropy is near zero for a perfectly straight wheel

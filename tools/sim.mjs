@@ -462,26 +462,34 @@ export function runLaneFilter({ seed = 12, v = 12, seconds = 40, dt = 0.02 } = {
  * Two noise regimes (daylight and degraded) and two controllers: a fixed-gain pursuit and the
  * covariance-scheduled one. Measures cross-track RMS after 5 s, steering chatter, and saturation.
  */
-export function runE6({ seed = 21, v = 12, seconds = 40, dt = 0.02, offset = 1.0, sigmaLat = 0.04, sigmaPsiDeg = 3, scheduled = true } = {}) {
+export function runE6({ seed = 21, v = 12, seconds = 40, dt = 0.02, offset = 1.0, sigmaLat = 0.04, sigmaPsiDeg = 3, scheduled = true, delayMs = 0 } = {}) {
   const r = rng(seed);
   const path = roadPath();
   let truth = { x: 0, y: offset, yaw: 0, v };
   const tracker = new LaneTracker({ sigmaMeas: (sigmaPsiDeg * Math.PI) / 180 });
   let deltaApplied = 0, deltaPrev = 0, eSq = 0, eN = 0, chatter = 0, sat = 0, maxE = 0;
+  const lagLine = [];
   const steps = Math.round(seconds / dt);
 
   for (let k = 0; k < steps; k++) {
     const t = k * dt;
     const sample = pathSample(path, truth.x, truth.y);
     const truePsi = wrapAngle(truth.yaw - sample.heading);
-    const eMeas = sample.crossTrack + gauss(r) * sigmaLat;
+    // Pipeline delay: the controller sees the lane geometry from delayMs ago. This is what ties the
+    // compute budget to control stability — a faster model is not a smaller number, it is a shorter
+    // delay in a feedback loop.
+    const eNow = sample.crossTrack + gauss(r) * sigmaLat;
+    lagLine.push(eNow);
+    const lagFrames = Math.max(0, Math.round(delayMs / 1000 / dt));
+    const eMeas = lagFrames === 0 ? eNow : (lagLine[Math.max(0, lagLine.length - 1 - lagFrames)] ?? eNow);
+    if (lagLine.length > lagFrames + 5) lagLine.shift();
 
     if (k % 3 === 0) {
       const frame = laneFrame(truePsi, r, { sigma: (sigmaPsiDeg * Math.PI) / 180 });
       tracker.predict(0.06);
       tracker.update(frame.z, frame.confidence);
     }
-    const m = tracker.measurement;
+    const m = delayMs > 0 ? { sigma: tracker.measurement.sigma } : tracker.measurement;
     let delta;
     if (scheduled) {
       const out = lanePursuit(eMeas, truth.v, sigmaLat, m.sigma, P);
@@ -504,6 +512,7 @@ export function runE6({ seed = 21, v = 12, seconds = 40, dt = 0.02, offset = 1.0
   const deg = (rad) => (rad * 180) / Math.PI;
   return {
     scenario: scheduled ? "e6-scheduled" : "e6-fixed",
+    delayMs,
     noiseLatM: sigmaLat,
     noisePsiDeg: sigmaPsiDeg,
     crossTrackRmsAfter15sM: round(Math.sqrt(eSq / Math.max(eN, 1)), 3),
@@ -523,6 +532,11 @@ function main() {
   const loop = runClosedLoop();
   const dual = runDualChannel();
   const lane = runLaneFilter();
+  const delay = [0, 31, 85, 150].map((d) => ({
+    delayMs: d,
+    fixed: runE6({ scheduled: false, delayMs: d }).crossTrackRmsAfter15sM,
+    scheduled: runE6({ scheduled: true, delayMs: d }).crossTrackRmsAfter15sM,
+  }));
   const e6 = [
     runE6({ scheduled: false, sigmaLat: 0.04, sigmaPsiDeg: 3 }),
     runE6({ scheduled: true, sigmaLat: 0.04, sigmaPsiDeg: 3 }),
@@ -530,7 +544,7 @@ function main() {
     runE6({ scheduled: true, sigmaLat: 0.25, sigmaPsiDeg: 8 }),
   ];
   const loopCal = runClosedLoop({ gyroBias: 0.005, visionDeg: 1.5, seed: 6 });
-  if (process.argv.includes("--json")) { console.log(JSON.stringify({ clean, dirty, calibrated, trk, aeb: aebRun, loop, loopCal, dual, lane, e6 }, null, 2)); return; }
+  if (process.argv.includes("--json")) { console.log(JSON.stringify({ clean, dirty, calibrated, trk, aeb: aebRun, loop, loopCal, dual, lane, e6, delay }, null, 2)); return; }
 
   console.log("scene 1 — estimator: truth on the road, noisy sensors");
   console.log(`  clean run (${clean.scoredSeconds} s scored): GNSS-only RMSE ${clean.gnssRmse} m -> fused ${clean.fusedRmse} m (${clean.improvement}x), ${clean.rejected} updates rejected with no jump injected`);
@@ -560,6 +574,9 @@ function main() {
   console.log(`  raw frame heading error ${lane.rawHeadingRmseDeg}° -> filtered ${lane.filteredHeadingRmseDeg}° (${lane.improvement}x), output sigma ${lane.outputSigmaDeg}°`);
   console.log(`  ${lane.accepted} frames accepted, ${lane.rejected} rejected as bad fits`);
   console.log("");
+  console.log("");
+  console.log("scene 8 — pipeline delay into the control loop (compute becomes precision)");
+  for (const r of delay) console.log(`  ${String(r.delayMs).padStart(3)} ms  fixed ${r.fixed} m   scheduled ${r.scheduled} m`);
   console.log("scene 7 — E6 closed loop: fixed gain vs covariance-scheduled authority");
   for (const row of e6) {
     console.log(`  ${row.scenario.padEnd(14)} noise ${row.noiseLatM} m / ${row.noisePsiDeg}°  ->  RMS ${row.crossTrackRmsAfter15sM} m, final ${row.finalCrossTrackM} m, chatter ${row.chatterDegPerStep}°/step, sat ${(row.saturationRatio*100).toFixed(1)}%`);

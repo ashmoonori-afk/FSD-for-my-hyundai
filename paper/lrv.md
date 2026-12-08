@@ -236,6 +236,17 @@ Three couplings, and one refusal:
 The refusal: the generated picture is never an input to the assistant. It is an output. That single
 rule is what makes a system with a hallucinating renderer safe to put next to a braking function.
 
+## 7a. Compaction, and why it is a control result (our result)
+
+Four knobs move the compute: perception rate, temporal batching, token pruning (ROI), early exit.
+Modelled in `tools/budget.mjs` and measured on the base config: 60 % of the tokens cuts the chunk by
+47 %, a 70 %-depth early exit by 29 %, both by 65 %. On Orin NX that is 85 ms to 31 ms.
+
+The reason it matters is the delay it removes from a feedback loop. Injecting the pipeline delay into
+E6: at 85 ms the scheduled controller holds 1.21 m while a fixed gain reaches 11.3 m; at 150 ms the
+scheduled one is still 1.60 m. **Every millisecond saved is cross-track precision bought**, and the
+marginal value is highest on the cheapest module.
+
 ## 8. What we did not get (our result)
 
 - **No closed loop that holds the road with a calibrated sensor set.** §6.1: the health guard turns

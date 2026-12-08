@@ -22,6 +22,8 @@ commit that was current on 2026-12-08, so a build can pin exactly what was revie
 | O14 | JEPA: joint-embedding predictive architectures | https://github.com/facebookresearch/jepa | NOASSERTION (see repo) | 51c59d5 | evaluated as a perception upgrade; not adopted (docs/13 §3) |
 | O15 | OpenVLA: an open vision-language-action policy | https://github.com/openvla/openvla | MIT | c8f03f4 | named as the policy alternative to Stanley; not adopted |
 | O16 | LIO-SAM: lidar-inertial odometry and mapping | https://github.com/TixiaoShan/LIO-SAM | BSD-3-Clause | 0be1fbe | the GNSS-denied fallback in docs/13 §2 |
+| O18 | Autoware Universe: full-stack ADAS/AD reference | https://github.com/autowarefoundation/autoware_universe | Apache-2.0 | 0c00557 | compared in research/open-source-driving.md §2; no code taken |
+| O19 | Apollo: full-stack AD reference | https://github.com/ApolloAuto/apollo | Apache-2.0 | d53aa3d | map-ROI and sparse-pillar patterns, research/open-source-driving.md §2 |
 | O17 | TypeSafe "System One" models (Jev): calibrated, typed decisions — adapter only; the model is a hosted service described at https://typesafe.ai/blog/introducing-system-one-models-and-jev | https://github.com/typesafe-ai/system-one-adapter-python | MIT | e1d4cc9 | evaluated as a judgment layer, not a perception or control component (docs/13 §3) |
 
 ## Licences that constrain what this project may become

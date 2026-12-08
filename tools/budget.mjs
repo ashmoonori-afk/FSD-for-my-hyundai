@@ -36,7 +36,8 @@ class BudgetError extends Error {
   }
 }
 
-const PATCH_DEFAULT = 16;  // latent patch size: a 16 px cell is one token
+const PATCH_DEFAULT = 16;
+const clamp01 = (x) => Math.max(0.05, Math.min(1, Number(x)));  // latent patch size: a 16 px cell is one token
 const BW_UTIL = 0.6;       // fraction of peak bandwidth a real kernel reaches
 const PEAK_CONVENTION = "sparse-int8";
 
@@ -179,11 +180,17 @@ export function workOf(cfg) {
   const { render, display, encoder, decoder, cameras } = cfg;
   const frames = render.chunk_frames;
 
-  // display generator: a transformer over latent tokens
+  // display generator: a transformer over latent tokens.
+  // Two compaction knobs, both of which a real deployment would have to earn:
+  //   keep  — fraction of tokens kept after pruning or merging (e.g. 0.6)
+  //   depth — fraction of layers executed before an early exit (e.g. 0.7)
   const patch = render.patch ?? PATCH_DEFAULT;
-  const tokens = Math.ceil(display.w / patch) * Math.ceil(display.h / patch) * frames;
-  const linear = 2 * render.params_m * 1e6 * tokens * render.nfe;
-  const attn = 4 * render.layers * render.dim * tokens * tokens * render.nfe;
+  const keep = clamp01(render.keep ?? 1);
+  const depth = clamp01(render.depth ?? 1);
+  const tokensAll = Math.ceil(display.w / patch) * Math.ceil(display.h / patch) * frames;
+  const tokens = Math.max(1, Math.round(tokensAll * keep));
+  const linear = 2 * render.params_m * 1e6 * tokens * render.nfe * depth;
+  const attn = 4 * render.layers * render.dim * tokens * tokens * render.nfe * depth;
   const genFlops = linear + attn;
 
   // vision encoder: a ViT over patch tokens, run encoder.hz times a second per camera. A chunk
@@ -204,7 +211,7 @@ export function workOf(cfg) {
   const weights = (render.params_m * render.nfe + encoder.params_m + decoder.params_m) * 1e6 * 2;
   const acts = tokens * render.dim * 2 * 2;
   return {
-    frames, tokens, encTokens, outPixels,
+    frames, tokens, tokensAll, keep, depth, encTokens, outPixels,
     linearFlops: linear, attnFlops: attn, genFlops,
     encoderFlops: encFlops, decoderFlops: decFlops,
     flops, weightsBytes: weights, activationsBytes: acts, bytes: weights + acts,
@@ -291,6 +298,9 @@ export function evaluate(cfg) {
   return {
     assumptions: {
       patch: cfg.render.patch ?? PATCH_DEFAULT,
+      keep: work.keep,
+      depth: work.depth,
+      tokensAll: work.tokensAll,
       tokens: work.tokens,
       linearTflop: round(work.linearFlops / 1e12, 3),
       attentionTflop: round(work.attnFlops / 1e12, 3),
@@ -324,7 +334,7 @@ function render(cfg, res) {
   L.push(`  cameras ${cfg.cameras.length}: ${cfg.cameras.map((c) => `${c.id ?? "cam"} ${c.w}x${c.h}@${c.fps}`).join(", ")}`);
   L.push("");
   L.push("derivation (all of it arithmetic on this config; nothing borrowed)");
-  L.push(`  tokens/chunk T = ${a.tokens} (patch ${a.patch})`);
+  L.push(`  tokens/chunk T = ${a.tokens} of ${a.tokensAll} kept (patch ${a.patch}, keep ${a.keep}, depth ${a.depth})`);
   L.push(`  generator  linear 2·P·T·NFE  = ${a.linearTflop} TFLOP`);
   L.push(`             attention 4·L·d·T²·NFE = ${a.attentionTflop} TFLOP`);
   L.push(`  encoder    2·P·T at ${cfg.encoder.hz} Hz (all cams) = ${a.encoderTflop} TFLOP`);

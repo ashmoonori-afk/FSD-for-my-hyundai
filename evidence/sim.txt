@@ -26,6 +26,12 @@ scene 6 — temporal lane model, open loop
   raw frame heading error 4.49° -> filtered 0.75° (5.97x), output sigma 0.93°
   621 frames accepted, 46 rejected as bad fits
 
+
+scene 8 — pipeline delay into the control loop (compute becomes precision)
+    0 ms  fixed 6.427 m   scheduled 0.916 m
+   31 ms  fixed 9.037 m   scheduled 1.035 m
+   85 ms  fixed 11.294 m   scheduled 1.209 m
+  150 ms  fixed 15.243 m   scheduled 1.604 m
 scene 7 — E6 closed loop: fixed gain vs covariance-scheduled authority
   e6-fixed       noise 0.04 m / 3°  ->  RMS 6.427 m, final -3.803 m, chatter 0.179°/step, sat 48.0%
   e6-scheduled   noise 0.04 m / 3°  ->  RMS 0.916 m, final -0.639 m, chatter 0.355°/step, sat 0.0%
