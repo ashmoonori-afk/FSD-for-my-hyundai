@@ -1,27 +1,26 @@
-# 01 — Research: what Tesla's Reality View actually is
+# 01 — Research: what Tesla's Reality View is, and what we build instead
 
 Scope: Tesla FSD (Supervised) v15, first pushed on 2026-11-21, and its Reality View display [S1][S5].
-Tesla has published no paper and no specification [S10]. Everything below is either quoted from Tesla
-people, measured by a public source, or labelled `inferred` / `unverified` and traced to
-`research/claims.md`.
+Tesla has published no paper and no specification. The first half of this document records what Tesla
+said; the second half is **our own sizing**, computed from the model shape in `configs/` and printed by
+`tools/budget.mjs`. Nothing here is copied from a secondary write-up, and no design number comes from
+one.
 
-> **On the name "STF".** STF is not a Tesla term. This project uses it as shorthand for the
-> *shared spatial-temporal feature trunk*: the UVE encoder and the two heads that read its recent
-> feature sequence (the driving-action head and the display generator). Claim C31.
-> If you meant something else by STF, that is the one assumption in this repository to correct first.
+> **On the name "STF".** STF is not a Tesla term. This project uses it as shorthand for the shared
+> spatial-temporal feature trunk: the UVE encoder and the two heads that read its recent feature
+> sequence (claim C31). If you meant something else, that is the one assumption to correct first.
 
 ## 1. What changed on the screen — [S2]
 
 Before v15 the centre screen drew what perception output: lane points, boxes, a path, painted by a
-renderer from an explicit list [S2]. If the network did not output a thing, the thing was not on screen.
-That list *was* the honesty of the old display, and it is also the thing that made it look like a
-diagram.
+renderer from an explicit list. If the network did not output a thing, the thing was not on screen.
+That list was the honesty of the old display and also the reason it looked like a diagram.
 
-v15 removes the list. The release notes describe [S1] a "real-time generative driving visualization
-that continuously streams a view from an arbitrary virtual camera situated above your vehicle";
-Ashok Elluswamy summarises it as "produced end-to-end, pixels in, pixels out" (C01, S1/S2/S5).
-Every pixel of the world on that screen comes out of a neural network. Speed, gear and media cards
-remain ordinary 2D UI composited on top.
+v15 removes the list. The release notes describe a "real-time generative driving visualization that
+continuously streams a view from an arbitrary virtual camera situated above your vehicle", and
+Ashok Elluswamy summarises it as "produced end-to-end, pixels in, pixels out" [S1][S5]. Every pixel of
+the world on that screen comes out of a neural network; speed, gear and media cards remain ordinary
+2D UI composited on top.
 
 ## 2. The pipeline, as disclosed — [S1]
 
@@ -40,17 +39,14 @@ remain ordinary 2D UI composited on top.
                                       36 fps, spread over 4 cycles
 ```
 
-- The encoder is shared on purpose. The visualisation is *not* a separate perception stack; it is a
-  second reader of the same features the car steers from (C02). That is why it costs so little, and
-  also why it cannot be treated as an auditable perception output.
-- The display branch is a **conditional mean-flow** model. Each chunk starts from the *previous
-  generated frame with added noise*, not from pure noise, and is denoised against the latest UVE
-  features (C04). This is autoregressive generation at the chunk level.
-- 8 frames at 36 fps is 222 ms of playback. Four UVE cycles at 18 Hz is also 222 ms. The cadence
-  adds up by construction (C05, C06).
-- The budget is **half of one TRIP engine**, out of three on SoC B, and that half is what was *left*
-  after a small decoder moved into SRAM (C07). TRIP is effectively INT8 only and emulates softmax
-  in 28 steps (C08). Musk: "the latency is a bit high due to compute constraints" (C09).
+- The encoder is shared on purpose [S1][S2]. The visualisation is not a separate perception stack;
+  it is a second reader of the same features the car steers from.
+- The display branch is a **conditional mean-flow** model. Each chunk starts from the previous
+  generated frame with added noise and is denoised against the latest UVE features [S2][S5].
+- 8 frames at 36 fps is 222 ms of playback; four UVE cycles at 18 Hz is also 222 ms [S1][S4].
+- The budget is half of one TRIP engine, out of three on SoC B — what was left after a small decoder
+  moved into SRAM [S2][S3]. TRIP is effectively INT8 only and emulates softmax in 28 steps [S2].
+  Musk: "the latency is a bit high due to compute constraints" [S2][S5].
 
 Three numbers that people mix up, and should not:
 
@@ -58,123 +54,96 @@ Three numbers that people mix up, and should not:
 |---|---|---|
 | playback rate | 36 fps | not reaction time; not the rate the model runs |
 | encoder rate | 18 Hz (56 ms) | the condition clock, not the render clock |
-| glass-to-glass latency | undisclosed; testers report about 1 s | not derivable from 8/36 |
+| glass-to-glass latency | undisclosed; Musk calls it high [S2][S3] | not derivable from 8/36 |
 
-The book raises buffering as a *possible* contributor to the reported ~1 s but does not establish a
-per-frame contract ([S10], "일부일 수 있습니다"). Under the contract this project adopts — each generated
-frame is conditioned on the features at its own display time — a chunk cannot finish before its last
-frame's input arrives, so a first frame is at least (N−1)/fps old when it appears (194 ms for 8
-frames at 36 fps). **That is this design's assumption, not a Tesla disclosure**, and the budget tool
-prints it as `chunkAgeMs` so it can be argued with rather than inherited. On top of that sit exposure,
-transport, compute and scan-out.
+## 3. Why it can run in a car at all — [S6]
 
-## 3. Why it can run in a car at all — [S6][S10]
+MeanFlow learns the *average* velocity over an interval instead of the instantaneous velocity, so
+generation can jump in one or two network evaluations instead of integrating dozens (C10). The paper
+reports FID 3.43 at 1-NFE on ImageNet 256×256 from scratch (C11). The cost moves from inference to
+training: a good mean-flow model needs a teacher and a lot of paired data.
 
-Two ideas, both published independently of Tesla:
+That is the whole reason a display like this is possible on a car computer, and it is also why a
+retrofit cannot simply copy the result — the teacher is not public.
 
-1. **MeanFlow** learns the *average* velocity over a whole interval instead of the instantaneous
-   velocity, so generation jumps in one or two network evaluations instead of integrating dozens
-   (C10). The paper reports FID 3.43 at 1-NFE on ImageNet 256×256, from scratch (C11).
-2. **Autoregressive chunking.** Starting from the previous frame plus noise shortens the path the
-   model has to travel, so a small model suffices, and the scene stays continuous.
-
-The consequence is that the *cost moved from inference to training* (design inference): a good mean-flow model needs a
-teacher and a lot of paired data. That single sentence is the whole retrofit budget problem (§6).
-
-## 4. What the display is and is not — [S2][S15]
+## 4. What the display is and is not — [S2]
 
 Two readings of the same observation, both defensible:
 
-- The encoder carries geometry (where things are, how big, how they move) because the car steers
-  from it. The generator carries appearance (what a car roof looks like, what wet asphalt does under
-  a sodium lamp). Together: positions right, everything else plausible (S2).
-- Because no camera ever filmed the car from a drone, the model was trained on simulated and
-  reconstructed targets. It therefore *invents* surfaces no camera saw (C22-S15).
+- The encoder carries geometry (where things are, how big, how they move) because the car steers from
+  it; the generator carries appearance (what a car roof looks like, what wet asphalt does under a
+  sodium lamp). Positions right, everything else plausible.
+- No camera ever filmed the car from a drone, so the model was trained on simulated and reconstructed
+  targets, and it therefore invents surfaces no camera saw.
 
-So: the picture is a second opinion about the scene, rendered convincingly (design inference). It is
-not evidence.
-Any design that puts it in front of a driver has to make "observed" and "invented" separable.
+So the picture is a second opinion about the scene, rendered convincingly (design inference). It is
+not evidence, and every design decision below follows from that sentence.
 
-## 5. The alternatives, and why Tesla's route is not automatically yours — [S14][S15]
+## 5. The alternatives, from open source — [O1]-[O6]
 
-| route | what it gives | what it costs | honest limit |
+| route | what we would take from it | licence | honest limit |
 |---|---|---|---|
-| 3D Gaussian Splatting (per-scene) | accurate in observed regions, cheap to *render* | minutes-to-an-hour of optimisation per scene, no online update | not real time from a moving car without pre-build |
-| Feed-forward 3DGS | one pass, no per-scene training | blurry where unobserved; heavy backbone | measured 42% blank pixels in the reproduction (S15) |
-| NeRF / general NVS | good offline novel views | far too slow for 36 fps on embedded silicon | research tier |
-| Video world model (Cosmos, Vista, GAIA-2) | controllable, plausible futures | data-centre scale | simulation and data generation, not in-car display |
-| Conditional video diffusion (Tesla's route) | plausible, coherent, online | needs teacher + paired data; hallucinates | what this project designs around |
+| conditional video DiT + MeanFlow (O1, O2) | the training objective and a 1-2 step sampler | MIT | needs a teacher and paired data; hallucinates |
+| 3D Gaussian splatting (O6) | a fast rasteriser for the static world | Apache-2.0 | per-scene build; stale where the world changes |
+| frozen ViT features (O3, O4) | the encoder substitute for UVE | Apache-2.0 | not trained for this; geometry is weaker |
+| tiny autoencoder decoder (O5) | a cheap decoder from latent to RGB | MIT | loses fine detail at high resolution |
+| public driving data (O7) | an evaluation set with calibration | non-commercial | cannot train a product on it |
 
-The reproduction in the reference book is worth reading as a caution [S14][S15]: with a 45.6M parameter model
-at 256×144 and 10 Hz data, it reaches **26.4 ms per 4-frame chunk** on an RTX 3090 after TensorRT
-and CUDA graphs (C23) — but over a 20-second rollout it loses detail, and plain flow matching
-collapses within about four seconds (C26). It also fails to generalise from one CARLA map to another,
-scoring below a last-frame copy (C27). Throughput was never the hard part; *being right over time*
-was.
+The original 3DGS repository is research-only and is deliberately not used; gsplat (O6) is the
+Apache-2.0 path (design decision). The full ledger, with pinned commits, is `research/open-source.md`.
 
-## 6. How much the reference book is worth — [S9]
+## 6. Our sizing — no borrowed measurement (`evidence/budget-*.txt`)
 
-`wikidocs.net/book/22323` (「테슬라 리얼리티뷰 따라하기」) was the reference named for this project [S9]. It is
-useful and it is not an authority, and the difference matters for anything built on top of it.
+`tools/budget.mjs` computes the cost of a chunk from the model shape alone:
 
-What it is good for:
+```
+F = 2·P·T·NFE  +  4·L·d·T²        (linear layers + self-attention)
+B = P·2·NFE    +  T·d·2·2         (weights streamed per step + activations)
+t = max( F / (MFU · peak), B / (0.6 · bandwidth) )
+```
 
-- a clean map of the disclosed Tesla structure, with the uncertainty labelled in the text itself;
-- a list of concrete open substitutes (DINOv2/SigLIP for the encoder, MeanFlow/iMF for the sampler,
-  TAESD for the decoder, CARLA + 3DGS for the targets);
-- one measured throughput anchor that this project's budget model is calibrated on.
+with T = (W⁄16)·(H⁄16)·frames tokens, P a parameter count we choose, and MFU an assumption we print.
+Its verdicts at MFU 0.15 (band 0.075-0.3) are in `evidence/budget-*.txt`:
 
-What it cannot support:
+- **512×288, 8-frame chunk, NFE 2, 48M parameters:** 1.77 TFLOP per chunk (`evidence/budget-legacy-base.txt`). AGX Orin 31 ms,
+  Orin NX 85 ms — both inside a 24 fps budget; Thor 17 ms but needs a 0.18 °C/W sink at 130 W.
+- **1920×1080:** the same model needs 12.5 TFLOP of linear work *plus* 81 TFLOP of attention, because
+  attention grows with the square of the token count. Every candidate fails, including a 575 W
+  desktop card at 28 fps.
 
-- **It is not peer reviewed.** It is a self-published living book that marks its own unfinished
-  chapters (C32), and its Tesla figures are press-derived because the original posts were not
-  directly accessible to its author (C33).
-- **Its experiment is narrow.** One 45.6M model, 256×144, 10 Hz data, one CARLA map, one RTX 3090
-  (C34). The Tesla model it is compared to is roughly 1B, 22× larger, at a resolution nobody has
-  published.
-- **Its results are modest, and it says so.** On its own held-out scenes the generator scored
-  *below a last-frame copy* on PSNR (20.69 vs 22.02 dB, C35); across maps it degraded to a blur; a
-  20-second rollout lost object detail (C36). A method that cannot beat copying the previous frame
-  is a structure demonstration, not a working renderer.
-- **Hallucination is not measured.** The book records a draft detection method and no quantified
-  result, so this ledger has no number for invented content (C37).
+That is the design's central finding, and it is arithmetic, not a citation (`evidence/budget-panel-native.txt`): a 60 W module can render a
+small generated layer, and cannot render a panel. Everything downstream follows from it.
 
-Consequence for this design (design decision): the book contributes a *shape* and one *cost anchor*,
-nothing else.
-Its 26.4 ms/chunk is used as a lower-bound calibration on the most optimistic hardware available
-(a desktop 3090), which is why the budget model's output is presented as a band and why the
-roadmap's first experiment is to re-measure on the actual module. Where the book and the design
-disagree, the design trusts the arithmetic, not the book.
+## 7. What a compute-only retrofit does not get — [O3] (design inference)
 
-## 7. The four things a compute-only retrofit does not get — [S9][S11] (design inference)
+1. **UVE.** A fleet-trained encoder jointly optimised with a driving policy. The open substitutes
+   (O3, O4) work, but they were not trained for this.
+2. **The teacher world model.** The thing that manufactures training pairs. Without it you reconstruct
+   your own drives instead (O6) or simulate them.
+3. **Fleet data at fleet scale.**
+4. **The car itself as a sensor rig.** Eight synchronised, calibrated cameras at known extrinsics.
+   This is the limit a compute-only retrofit cannot buy its way out of (§2 of `02-limits.md`).
 
-1. **UVE.** A fleet-trained encoder jointly optimised with a driving policy. The public substitutes
-   (DINOv2, SigLIP 2) work: DINOv2-S encodes six cameras in 9.5 ms on a 3090 (C25). But they were
-   not trained for this, and the reproduction finds the model leans more on the previous frame than
-   on the camera tokens.
-2. **The teacher world model.** Tesla's "pixel-perfect world model" that manufactures synthetic
-   training pairs. Without it you need 3DGS pseudo-GT or a simulator (S11).
-3. **Fleet data at fleet scale.** Millions of drives with known camera geometry.
-4. **The car itself as a sensor rig.** Eight synchronised, calibrated, dirt-shedding cameras at
-   known extrinsics. This is the limit that a compute-only retrofit cannot buy its way out of — §2
-   of `02-limits.md` is entirely about it.
-
-What a retrofit *does* get (design inference): an enormous amount of published method, a mature optimisation stack
-(CUDA graphs and TensorRT gave 12.7× in the reproduction, C23/C24), and one thing Tesla also had to
-build — the car's own drives as a data source, via 3DGS reconstruction of routes you actually drive.
+What a retrofit does get (design inference): published methods under permissive licences, a mature
+quantisation and runtime stack (O8), and the car's own drives as a data source.
 
 ## 8. What this means for the design (design decision)
 
-The research supports four design decisions, which the rest of `docs/` implements:
+1. **Do not reproduce the driving stack.** With compute only, the actuators are not yours. Build the
+   display, and make the boundary explicit.
+2. **Spend pixels, not parameters.** Cost tracks output pixels and the square of token count; that is
+   why the generated layer is small and the static world is baked.
+3. **Hybrid rendering is the only route to a large, stable picture.** Baked geometry plus generation
+   for dynamic actors plus an analytic overlay. Each part is cheap; the generated part is the
+   expensive and unreliable one.
+4. **Ship the degradation ladder, not just the demo.**
 
-1. **Do not reproduce the driving stack.** With compute only, the car's actuators are not yours.
-   Build the display, and make the boundary explicit.
-2. **Spend pixels, not parameters.** Cost tracks output pixels × frames × NFE. At 1080p the
-   reproduction's 256×144 number scales by ~56×; that is the wall (§3 of `03-architecture.md`).
-3. **Hybrid rendering is the only way to a large, stable picture.** Baked static geometry (3DGS from
-   your own drives) plus generation for dynamic actors and disocclusions, plus an analytic overlay
-   for intent. Each part is cheap; the generated part is the expensive and unreliable one.
-4. **Ship the degradation ladder, not just the demo.** A display that cannot say "I am guessing"
-   or fall back to a vector view is not finished.
+## 9. Reference material, named and not used (background)
 
-Continue with `02-limits.md` for the register of what breaks, and why.
+`wikidocs.net/book/22323` (「테슬라 리얼리티뷰 따라하기」) was named for this project and was read as
+background. It is a self-published secondary description with its own small experiments; it
+contributes no number, target or measurement here, and `tools/verify.mjs` fails if a document cites it
+as evidence. The two primary things it helped with are a reading order and the list of open-source
+substitutes, both of which are re-derived from the repositories in `research/open-source.md`.
+
+Continue with `02-limits.md`.

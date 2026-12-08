@@ -5,14 +5,16 @@ compute only — no surround-camera retrofit, no steering or braking interface, 
 
 The work starts from what Tesla shipped in FSD v15 in November 2026 and asks the two questions that
 matter if you are not Tesla: *what is actually disclosed*, and *what breaks when you try to do it on
-a car that was never wired for it*.
+a car that was never wired for it*. The design itself is ours: every number is arithmetic on a config
+(`tools/budget.mjs`), every algorithm comes from a permissively-licensed open-source repository
+(`research/open-source.md`), and the one book named for this project is background, never evidence.
 
 ## Docs
 
 | read this | for |
 |---|---|
 | [00 — scope](docs/00-scope.md) | what compute-only means, and the three assumptions |
-| [01 — research](docs/01-research.md) | the disclosed pipeline, and how much the reference is worth |
+| [01 — research](docs/01-research.md) | what Tesla disclosed, and how we size it ourselves |
 | [02 — limits](docs/02-limits.md) | 17 limits, their causes, and the three mitigations that carry the design |
 | [03 — architecture](docs/03-architecture.md) | blocks, interfaces, latency and compute budgets |
 | [04 — BOM](docs/04-bom.md) | what to buy and how to verify it before it goes in the car |
@@ -59,14 +61,15 @@ Source: `evidence/budget-legacy-base.txt`, `evidence/budget-legacy-thor.txt`, `e
 
 | generated layer | module | chunk | pipeline | verdict |
 |---|---|---|---|---|
-| 512×288 @ 24 fps | AGX Orin 64 GB | 77 ms | 158 ms | fits |
-| 512×288 @ 24 fps | Orin NX 16 GB | 212 ms | 308 ms | misses latency |
-| 640×360 @ 30 fps | AGX Orin 64 GB | 35 ms | 114 ms | fits |
-| 1920×1080 @ 30 fps | AGX Orin 64 GB | 291 ms | 371 ms | misses fps and latency |
+| 512×288 @ 24 fps | AGX Orin 64 GB | 31 ms | 114 ms | fits |
+| 512×288 @ 24 fps | Orin NX 16 GB | 85 ms | 192 ms | fits |
+| 640×360 @ 30 fps | AGX Orin 64 GB | 26 ms | 101 ms | fits |
+| 1920×1080 @ 30 fps | AGX Orin 64 GB | 2208 ms | 2348 ms | misses by 70× |
 
-The pixel wall is the whole story: cost tracks output pixels × frames × NFE. That is why the design
-generates a small dynamic layer and composites it over a baked 3DGS static layer, instead of asking
-a 60 W module to paint 1080p 30 times a second.
+The pixel wall is the whole story: cost tracks output pixels × frames, and attention tracks the square
+of the token count. At 1080p the same model needs 81 TFLOP of attention per chunk — 70× the budget —
+which is why the design generates a small dynamic layer and composites it over a baked 3DGS static
+layer instead of asking a 60 W module to paint 1080p thirty times a second.
 
 ## What this is not
 
@@ -82,10 +85,9 @@ Read this list before anything else in the repository:
 4. **Not legal for the driver to watch while driving.** Korean road law restricts video visible to
    the driver, and this retrofit has no type approval. Passenger or parked use only, until a lawyer
    says otherwise (`docs/06-safety-legal.md`).
-5. **Not a benchmark.** The only measured number in the budget model is one 3090 run at 256×144
-   taken from a self-published book; the book's own results are modest (its model scored below a
-   last-frame copy on its held-out scenes). Treat every figure as a band to be measured, and
-   `docs/07-roadmap-and-experiments.md` E1 as the first thing to run.
+5. **Not a benchmark.** Every budget number is arithmetic on a config with an assumed MFU, printed
+   with a ±2× band. The first experiment (E1 in `docs/07-roadmap-and-experiments.md`) exists to
+   replace the assumption with a measurement on the real module.
 6. **Not finished.** This is the design and the budget, not a working renderer. The roadmap names
    what would falsify it.
 

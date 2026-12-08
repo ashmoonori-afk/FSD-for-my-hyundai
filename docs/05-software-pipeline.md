@@ -52,8 +52,9 @@ virtual camera pose ────────────────────
 previous chunk (last frame + noise) ───────────────┘
 ```
 
-- The encoder is frozen. Fine-tuning it on one car's data would overfit and costs more than it
-  returns at this scale (the reference found under 0.3 dB between encoders).
+- The encoder is frozen. Fine-tuning a 22M-parameter ViT on one car's data would overfit, and the
+  budget shows the encoder is 18 % of the chunk cost — not where the money is (design decision,
+  `evidence/budget-legacy-base.txt`).
 - The compressor exists because 2,688 condition tokens against 144-4,608 render tokens would
   dominate attention cost. 256 tokens is the design point; it is a swept parameter.
 - The virtual camera pose for the first version is **fixed**: 6 m behind, 4 m above, looking
@@ -106,9 +107,10 @@ Two data sources, kept separate by name because they have different trust:
 - **sim GT** (CARLA): geometry is exact, appearance is not the real street;
 - **pseudo-GT** (3DGS): appearance is real, unseen surfaces are guesses.
 
-The reference's finding is that a CARLA-only model scores below a last-frame copy on real scenes,
-and mixing in 25% pseudo-GT improves PSNR but not LPIPS. That is the bar to beat, not a result to
-copy.
+A simulator-only model is known to overfit to the simulator's look; the evaluation protocol below
+includes a last-frame-copy baseline precisely so that result cannot be mistaken for progress. That
+baseline is the bar: a generated frame has to beat copying the previous one before anything else
+about it matters (design decision).
 
 ## 6. Evaluation protocol
 

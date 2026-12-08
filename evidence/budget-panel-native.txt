@@ -1,21 +1,31 @@
 budget: panel-native
-  generated layer 1920x1080 @ 30 fps, chunk 8 frames, NFE 2, model 45.6M
+  generated layer 1920x1080 @ 30 fps, chunk 8 frames, NFE 2, model 48M / d384 / L12
   cameras 2: rear 1280x720@30, front 1920x1080@30
 
-model (printed, not hidden)
-  anchor: 26.4 ms/chunk for 45.6M at 256x144x4, NFE 2, RTX 3090
-  this config: 65280 tokens/chunk, 11.907 TFLOP/chunk, 158 MB moved/chunk
-  efficiency used: 14.90% of 42.33 effective TOPS (band 7.45-25.00%)
-  peak convention: sparse-int8 for every candidate and for the anchor (relative, so a dense run gives the same answer)
-  inherent chunk age (first frame waits for the last input): 233.3 ms
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 65280
+  generator  linear 2·P·T·NFE  = 12.534 TFLOP
+             attention 4·L·d·T² = 78.548 TFLOP
+  encoder    2·P·T (all cams) = 0.317 TFLOP
+  decoder    2·P·latent cells = 2.53 TFLOP
+  total                        = 93.928 TFLOP per chunk
+  weights 238.6 MB + activations 100.3 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate
+  contract chunk age (per-frame conditioning): 233.3 ms
 
-hardware         chunk   fps  pipeline  bw GB/s   mem GB   theta      verdict
----------------  ------  ---  --------  --------  -------  ---------  ----------------
-agx-orin-64      291 ms  28   371 ms    0.5/205   0.6/64   0.38/0.35  FAIL fps,latency
-thor-t5000*      155 ms  52   231 ms    1.0/273   0.6/128  0.18/0.35  FAIL thermal
-rtx-5090-bench*  38 ms   210  111 ms    4.1/1792  0.6/32   0.04/0.35  FAIL thermal
+hardware         chunk    kfps  pipeline  bw GB/s   mem GB   theta      verdict
+---------------  -------  ----  --------  --------  -------  ---------  ------------------------
+agx-orin-64      2208 ms  4     2348 ms   0.2/205   0.7/64   0.38/0.35  FAIL fps,latency
+thor-t5000*      1175 ms  7     1283 ms   0.3/273   0.7/128  0.18/0.35  FAIL fps,latency,thermal
+rtx-5090-bench*  290 ms   28    370 ms    1.2/1792  0.7/32   0.04/0.35  FAIL fps,latency,thermal
+
+sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict
+  agx-orin-64: 4416 ms / 1104 ms per chunk  →  2-7 fps
+  thor-t5000: 2349 ms / 587 ms per chunk  →  3-14 fps
+  rtx-5090-bench: 580 ms / 145 ms per chunk  →  14-55 fps
 
 power: worst case 587 W at the load, 667 W on the 12 V rail; 1 h parked on an 840 Wh battery; 1478.4 h on standby
-* derived peak: the vendor publishes no INT8 figure for this part; the number is documented in the config note.
+* derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.
 verdict: 3 of 3 candidates fail; see the failing column per row
 EXIT=0

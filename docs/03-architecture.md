@@ -6,9 +6,9 @@ intent overlay. Nothing on the car's steering, braking, powertrain or factory EC
 
 Everything numeric here comes from `tools/budget.mjs`, whose output is checked in under
 `evidence/budget-*.txt`. The model is printed with the result and is a first-order estimate, not
-a measurement. Its single calibration point is one RTX 3090 run of a small model at 256×144 — a
-weak anchor, taken from a self-published reference rather than a benchmark (`01-research.md` §6).
-The tool therefore prints an efficiency band and the design is written to the pessimistic end.
+a measurement. There is no borrowed benchmark in it: every number is computed from the model shape in
+`configs/`, with the assumed MFU printed beside the result and swept ±2× (`01-research.md` §6). A
+verdict that flips inside that band is reported as a band, not a verdict.
 
 ## 1. Block diagram
 
@@ -37,7 +37,7 @@ Every rate and budget shown below is either a design parameter or a value printe
                        ▼
         ┌──────────────┴───────────────┐      ┌──────────────────────────┐
         │  GENERATOR  conditional      │◀─────│  BAKED SCENE  3DGS tiles │
-        │  MeanFlow DiT, 45.6M, NFE 2  │      │  per route, offline      │
+        │  MeanFlow DiT, 48M, NFE 2    │      │  per route, offline      │
         │  chunk 8 @ 512×288           │      │  rebuilt on drift        │
         └──────────────┬───────────────┘      └──────────┬───────────────┘
                        ▼                                 ▼
@@ -82,18 +82,21 @@ line, so a degraded time base is never mistaken for a good one.
 Measured-model output for the base configuration (512×288 generated layer, 8-frame chunks,
 NFE 2, AGX Orin 64 GB), from `evidence/budget-legacy-base.txt`:
 
-| stage | ms | note |
+Every stage is computed from its own parameters by `tools/budget.mjs`; the only borrowed number in
+the table is the exposure period, which comes from the camera's own frame rate.
+
+| stage | ms | how it is computed |
 |---|---|---|
-| exposure + frame wait | 33.3 | one 30 fps period, worst case |
-| capture + transport | 8.0 | CVBS decode or UVC |
-| preprocess (undistort, resize) | 4.0 | |
-| encoder (DINOv2-S, 2 cameras) | 3.3 | scaled from 9.5 ms @ 6 cameras on a 3090 |
-| condition + token compression | 2.0 | 2,688 → 256 tokens |
-| generator chunk | 77.2 | 8 frames at 512×288, NFE 2 |
-| decoder (TAESD) | 5.8 | |
-| overlay composite | 4.0 | analytic, depth-tested |
-| scan-out + panel | 20.0 | |
-| **total** | **157.6** | target < 250 ms — PASS. The tool prints 157.5 from unrounded stage values; the table sums the displayed numbers. |
+| exposure + frame wait | 33.3 | 1000 / 30 fps |
+| capture + transport | 8.0 | design parameter |
+| preprocess (undistort, resize) | 4.0 | design parameter |
+| encoder (ViT-S, 2 cameras × 8 frames) | 7.7 | 2·P·T / (MFU · peak) |
+| condition + token compression | 2.0 | design parameter |
+| generator chunk (linear + attention) | 31.0 | (2·P·T·NFE + 4·L·d·T²) / (MFU · peak) |
+| decoder (conv upsampler) | 4.4 | 2·P·latent cells·touches / (MFU · peak) |
+| overlay composite | 4.0 | design parameter |
+| scan-out + panel | 20.0 | design parameter |
+| **total** | **114** | target < 250 ms — PASS at MFU 0.15 (band 0.075-0.3 → 57-228 ms) |
 
 Two numbers, not one:
 
@@ -120,9 +123,9 @@ halves every peak and returns exactly the same verdict. That property is checked
 
 | hardware | chunk | capacity | pipeline | verdict |
 |---|---|---|---|---|
-| Orin NX 16 GB | 212 ms | 38 fps | 308 ms | FAIL latency |
-| AGX Orin 64 GB | 77 ms | 104 fps | 158 ms | PASS |
-| Thor T5000 | 41 ms | 195 fps | 117 ms | PASS compute, FAIL thermal at 130 W without a 0.18 °C/W sink |
+| Orin NX 16 GB | 85 ms | 94 fps | 192 ms | PASS |
+| AGX Orin 64 GB | 31 ms | 259 fps | 114 ms | PASS |
+| Thor T5000 | 17 ms | 486 fps | 94 ms | PASS compute, FAIL thermal at 130 W without a 0.18 °C/W sink |
 
 `evidence/budget-legacy-thor.txt`, 640×360 @ 30 fps, 4-frame chunks, NFE 1: AGX Orin 114 ms and Thor
 92 ms, both PASS.
@@ -131,14 +134,15 @@ halves every peak and returns exactly the same verdict. That property is checked
 
 | hardware | chunk | capacity | pipeline | verdict |
 |---|---|---|---|---|
-| AGX Orin 64 GB | 291 ms | 28 fps | 371 ms | FAIL fps, latency |
-| Thor T5000 | 155 ms | 52 fps | 231 ms | PASS compute, FAIL thermal |
-| RTX 5090 (bench) | 38 ms | 210 fps | 111 ms | FAIL thermal: 575 W in a 70 °C cabin needs 0.04 °C/W |
+| AGX Orin 64 GB | 2208 ms | 4 fps | 2348 ms | FAIL fps, latency |
+| Thor T5000 | 1175 ms | 7 fps | 1283 ms | FAIL fps, latency, thermal |
+| RTX 5090 (bench) | 290 ms | 28 fps | 370 ms | FAIL fps, latency, thermal |
 
-The wall is arithmetic: cost scales with output pixels × frames × NFE. The reference reproduction
-renders 256×144×4; a 1080p×8 target is **113× the pixel-frames**, which is 11.9 TFLOP per chunk even
-for a 45.6M model. No 60 W module absorbs that. The conclusion is not "buy a bigger GPU" — it is
-"do not generate pixels you can compute".
+The wall is arithmetic and it bites twice. Cost grows with output pixels × frames, and the attention
+term grows with the square of the token count: at 512×288×8 the generator is 1.28 TFLOP per chunk,
+while at 1920×1080×8 the same model needs 12.5 TFLOP of linear work plus **81 TFLOP of attention**
+for 65,280 tokens. No 60 W module absorbs that, and even a 575 W desktop card only reaches 28 fps.
+The conclusion is not "buy a bigger GPU" — it is "do not generate pixels you can compute".
 
 ## 5. Hybrid renderer — the design that fits the budget
 

@@ -76,6 +76,20 @@ for (const cells of stdRows) {
   if (!ref || !body) problems.push(`standard ${id} is missing a name or a body`);
 }
 
+const osText = read(join(root, "research/open-source.md"));
+const osRows = tableRows(osText, "O");
+const osIds = new Set();
+for (const cells of osRows) {
+  const [id, , repo, licence, pin] = cells;
+  osIds.add(id);
+  if (!/^https:\/\/github\.com\//.test(repo ?? "")) problems.push(`open-source ${id} has no github url`);
+  if (!licence) problems.push(`open-source ${id} has no licence`);
+  if (!pin) problems.push(`open-source ${id} has no pinned commit`);
+}
+
+// Reference-only sources: read as background, never used as evidence for a design number.
+const REFERENCE_ONLY = new Set(["S9", "S10", "S11", "S12", "S13", "S14", "S15"]);
+
 const mdFiles = [];
 function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -100,6 +114,15 @@ for (const f of mdFiles) {
     refsChecked += 1;
     if (!stdIds.has(m[1])) problems.push(`${relative(root, f)} cites unknown standard ${m[1]}`);
   }
+  for (const m of text.matchAll(/\[(O\d+)\]/g)) {
+    refsChecked += 1;
+    if (!osIds.has(m[1])) problems.push(`${relative(root, f)} cites unknown open-source id ${m[1]}`);
+  }
+  for (const m of text.matchAll(/\[(S\d+)\]/g)) {
+    if (!REFERENCE_ONLY.has(m[1])) continue;
+    if (f.endsWith("claims.md")) continue;
+    problems.push(`${relative(root, f)} cites reference-only source ${m[1]}; the design must stand on arithmetic and open source`);
+  }
 }
 
 // Numeric-claim rule: a section that states a measured quantity has to say where it came from.
@@ -118,7 +141,7 @@ for (const f of mdFiles) {
 
 // Paragraph rule for the two fact-heavy documents: every paragraph states where it comes from, or says
 // that it is advice, a project fact, a design decision, an assumption or an inference.
-const paraRef = /\[S\d+\]|\[R\d+\]|\bC\d+\b|evidence\/|\(advice\)|\(project fact\)|\(design decision\)|\(design inference\)|\(assumption\)|\(measured\)/;
+const paraRef = /\[S\d+\]|\[R\d+\]|\bC\d+\b|evidence\/|\(advice\)|\(project fact\)|\(design decision\)|\(design inference\)|\(assumption\)|\(measured\)|\(background\)/;
 for (const f of [join(root, "docs/01-research.md"), join(root, "docs/06-safety-legal.md")]) {
   if (!existsSync(f)) continue;
   const text = readFileSync(f, "utf8");
@@ -141,9 +164,9 @@ if (problems.length > 0) {
 }
 console.log(`claims OK — ${claimRows.length} claims, ${sourceRows.length} sources, ${stdRows.length} standards, ${refsChecked} inline citations, all snapshots present`);
 console.log(
-  "coverage: every ledger claim has a resolving source; every section that states a measured quantity cites a source,\n" +
-  "          an evidence file, or a design marker; every block in docs/01 and docs/06 does too, either on its own\n" +
-  "          or through a heading that carries one.\n" +
-  "not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and README. That is a documented limit,\n" +
-  "          not a claim of full coverage — see research/claims.md 'What this gate does not cover'."
+  "coverage: every ledger claim resolves to a source and a snapshot; every standard and open-source id resolves;\n" +
+  "          every section that states a measured quantity cites arithmetic evidence or a design marker;\n" +
+  "          every block in docs/01 and docs/06 does too, on its own or through a cited heading.\n" +
+  "enforced: the reference book (S9-S15) may not be cited in any document as evidence for the design.\n" +
+  "not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and README — see claims.md."
 );

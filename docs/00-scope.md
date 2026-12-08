@@ -27,6 +27,19 @@ Not allowed, and the reason the design stops where it stops:
 If you add cameras, you are not doing this project any more; `02-limits.md` L1 explains what that
 would change.
 
+## Where the evidence comes from
+
+Two sources only:
+
+1. **arithmetic** — `tools/budget.mjs` computes every performance number from the model shape and the
+   assumed MFU it prints, so a reader can redo it by hand;
+2. **open-source code** — each algorithm is pinned to a repository, a licence and a commit in
+   `research/open-source.md`.
+
+Tesla's public statements appear as context for what is being designed against, and one secondary book
+was read as background. Neither supplies a number used here, and the citation gate fails the build if a
+document cites them as evidence.
+
 ## The three assumptions this design rests on
 
 1. The car has at least one camera and an OBD-II port. Without both, there is no input and no ego

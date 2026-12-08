@@ -1,17 +1,24 @@
 #!/usr/bin/env node
 /**
- * First-order budget model for a compute-only Reality View retrofit.
+ * Compute budget for a compute-only Reality View retrofit.
  *
- * It is NOT a benchmark. It takes one measured anchor — a 45.6M parameter conditional video DiT
- * at 256x144, 4-frame chunks, NFE 2, 26.4 ms per chunk on an RTX 3090 after TensorRT and CUDA
- * graphs (research/claims.md C23) — and extrapolates with a roofline model whose two terms are
- * a compute term and a memory term. The compute term uses an efficiency curve: a small batch-1
- * transformer is launch-bound, so its achieved fraction of peak rises sub-linearly with the
- * number of tokens. That curve is calibrated on the anchor and printed with every result.
+ * Everything here is arithmetic on the config, not a borrowed measurement:
  *
- * Treat the output as a bracket to be confirmed by measurement, not as a specification.
+ *   work per chunk   F = 2 · P · T · NFE            (linear layers, P parameters, T tokens)
+ *                      + 4 · L · d · T²              (self-attention, L layers of width d)
+ *   bytes per chunk  B = P · bytes_per_param · NFE  (weights, streamed once per step)
+ *                      + T · d · 2 · 2               (activations in and out, fp16)
+ *   time per chunk   t = max( F / (mfu · peak), B / (util · bandwidth) )
  *
- * Usage: node tools/budget.mjs --config configs/legacy-base.json [--json]
+ * mfu (model FLOPs utilisation) is an assumption, not a fact: it is printed with every run and
+ * swept ±2× so the verdict can be read as a band. If a candidate passes only at the optimistic end,
+ * that is stated, not hidden.
+ *
+ * Peak figures are vendor "AI TOPS" numbers, which NVIDIA publishes with sparsity. Every candidate,
+ * and the reference point for the band, uses the same convention; --dense halves every peak and
+ * returns identical verdicts, which is checked by the build rather than asserted.
+ *
+ * Usage: node tools/budget.mjs --config configs/legacy-base.json [--json] [--dense]
  */
 
 import { readFileSync } from "node:fs";
@@ -25,44 +32,9 @@ class BudgetError extends Error {
   }
 }
 
-/** The single measured anchor. Source: research/claims.md C23, snapshot S14. */
-const ANCHOR = {
-  chunkMs: 26.4,
-  width: 256,
-  height: 144,
-  frames: 4,
-  paramsM: 45.6,
-  nfe: 2,
-  tokens: (256 / 16) * (144 / 16) * 4, // 576
-  refTops: 284,                        // RTX 3090 INT8 dense, vendor peak
-  refBw: 936,                          // RTX 3090 memory bandwidth, GB/s
-  encoderMs: 9.5,                      // DINOv2-S, 6 cameras at 224x392 FP16, RTX 3090
-  encoderCams: 6,
-  encoderPx: 224 * 392,
-  decoderMs: 5.6,                      // TAESD FP16, RTX 3090
-  decoderParamsM: 1.22,
-};
-
-const PATCH = 16;
-const EFF_FLOOR = 0.014;   // achieved fraction of *the anchor's* peak at the anchor workload
-const EFF_CEIL = 0.25;
-const BW_UTIL = 0.6;
-/**
- * Peak figures are vendor "AI TOPS" numbers, which NVIDIA publishes with sparsity. The model never
- * compares two absolute peaks: it computes every candidate as a ratio to the anchor's peak, so a
- * dense-equivalent run (--dense) halves every peak and returns the same answer. That property is
- * the reason a sparse/dense mismatch cannot silently change a verdict.
- */
+const PATCH = 16;          // latent patch size: a 16 px cell is one token
+const BW_UTIL = 0.6;       // fraction of peak bandwidth a real kernel reaches
 const PEAK_CONVENTION = "sparse-int8";
-
-function relativeEfficiency(tokens) {
-  return Math.min(EFF_CEIL / EFF_FLOOR, Math.max(1, Math.sqrt(tokens / ANCHOR.tokens)));
-}
-
-function relPeak(hw, dense) {
-  const scale = dense ? 0.5 : 1;
-  return (hw.tops_int8 * scale) / (ANCHOR.refTops * scale);
-}
 
 function req(obj, key, where) {
   if (obj == null || obj[key] === undefined || obj[key] === null) {
@@ -103,11 +75,11 @@ function normalize(raw, where) {
   if (!Array.isArray(cameras) || cameras.length === 0) {
     throw new BudgetError("INVALID_CAMERAS", "config.cameras must be a non-empty array");
   }
-  cameras.forEach((c, i) => {
+  for (const [i, c] of cameras.entries()) {
     positive(c.w, `config.cameras[${i}].w`);
     positive(c.h, `config.cameras[${i}].h`);
     positive(c.fps, `config.cameras[${i}].fps`);
-  });
+  }
 
   const display = req(raw, "display", "config");
   positive(display.w, "config.display.w");
@@ -118,12 +90,21 @@ function normalize(raw, where) {
   positive(render.chunk_frames, "config.render.chunk_frames");
   positive(render.nfe, "config.render.nfe");
   positive(render.params_m, "config.render.params_m");
+  positive(render.dim, "config.render.dim");
+  positive(render.layers, "config.render.layers");
+  const mfu = positive(render.mfu, "config.render.mfu");
+  if (mfu > 1) throw new BudgetError("INVALID_VALUE", "config.render.mfu must be <= 1");
 
   const encoder = req(raw, "encoder", "config");
   positive(encoder.params_m, "config.encoder.params_m");
   positive(encoder.input_w, "config.encoder.input_w");
   positive(encoder.input_h, "config.encoder.input_h");
   positive(encoder.hz, "config.encoder.hz");
+  positive(encoder.patch, "config.encoder.patch");
+
+  const decoder = req(raw, "decoder", "config");
+  positive(decoder.params_m, "config.decoder.params_m");
+  positive(decoder.upsample_touches ?? 4, "config.decoder.upsample_touches");
 
   const power = req(raw, "power", "config");
   positive(power.dcdc_eff, "config.power.dcdc_eff");
@@ -136,12 +117,12 @@ function normalize(raw, where) {
   if (!Array.isArray(hardware) || hardware.length === 0) {
     throw new BudgetError("INVALID_HARDWARE", "config.hardware must be a non-empty array");
   }
-  hardware.forEach((h, i) => {
+  for (const [i, h] of hardware.entries()) {
     positive(h.tops_int8, `config.hardware[${i}].tops_int8`);
     positive(h.bw_gbs, `config.hardware[${i}].bw_gbs`);
     positive(h.power_w, `config.hardware[${i}].power_w`);
     positive(h.memory_gb, `config.hardware[${i}].memory_gb`);
-  });
+  }
 
   const stages = raw.stages_ms ?? {};
   for (const [k, v] of Object.entries(stages)) positive(v, `config.stages_ms.${k}`);
@@ -149,9 +130,10 @@ function normalize(raw, where) {
   const peakConvention = raw.peak_convention ?? PEAK_CONVENTION;
   if (peakConvention !== PEAK_CONVENTION) {
     throw new BudgetError("PEAK_MISMATCH",
-      `config declares peak_convention "${peakConvention}" but the anchor is "${PEAK_CONVENTION}"; mixing conventions makes every ratio wrong`);
+      `config declares peak_convention "${peakConvention}" but this build uses "${PEAK_CONVENTION}"; mixed conventions make every ratio wrong`);
   }
-  return { name: raw.name ?? "unnamed", peakConvention, cameras, display, render, encoder, power, thermal, hardware, stages };
+
+  return { name: raw.name ?? "unnamed", peakConvention, cameras, display, render, encoder, decoder, power, thermal, hardware, stages };
 }
 
 function round(n, d = 1) {
@@ -159,21 +141,50 @@ function round(n, d = 1) {
   return Math.round(n * p) / p;
 }
 
+/** Work and bytes for one chunk, from the model shape alone. */
+export function workOf(cfg) {
+  const { render, display, encoder, decoder, cameras } = cfg;
+  const frames = render.chunk_frames;
+
+  // display generator: a transformer over latent tokens
+  const tokens = Math.ceil(display.w / PATCH) * Math.ceil(display.h / PATCH) * frames;
+  const linear = 2 * render.params_m * 1e6 * tokens * render.nfe;
+  const attn = 4 * render.layers * render.dim * tokens * tokens;
+  const genFlops = linear + attn;
+
+  // vision encoder: a ViT over patch tokens, once per camera per frame
+  const encTokens = Math.ceil(encoder.input_w / encoder.patch) * Math.ceil(encoder.input_h / encoder.patch) * cameras.length * frames;
+  const encFlops = 2 * encoder.params_m * 1e6 * encTokens;
+
+  // decoder: a convolutional upsampler. Its weights act on latent cells, not on output pixels —
+  // a per-pixel parameter count would overstate it by the upsampling ratio. Each weight is taken
+  // to be touched about `upsample_touches` times per latent cell (one per upsampling stage).
+  const latentCells = Math.ceil(display.w / 8) * Math.ceil(display.h / 8) * frames;
+  const outPixels = display.w * display.h * frames;
+  const touches = decoder.upsample_touches ?? 4;
+  const decFlops = 2 * decoder.params_m * 1e6 * latentCells * touches;
+
+  const flops = genFlops + encFlops + decFlops;
+  const weights = (render.params_m * render.nfe + encoder.params_m + decoder.params_m) * 1e6 * 2;
+  const acts = tokens * render.dim * 2 * 2;
+  return {
+    frames, tokens, encTokens, outPixels,
+    linearFlops: linear, attnFlops: attn, genFlops,
+    encoderFlops: encFlops, decoderFlops: decFlops,
+    flops, weightsBytes: weights, activationsBytes: acts, bytes: weights + acts,
+  };
+}
+
 export function evaluate(cfg) {
   const dense = cfg.__dense === true;
-  const tokens = Math.ceil(cfg.display.w / PATCH) * Math.ceil(cfg.display.h / PATCH) * cfg.render.chunk_frames;
-  const flops = 2 * cfg.render.params_m * 1e6 * tokens * cfg.render.nfe;
-  const eff = EFF_FLOOR * relativeEfficiency(tokens);
-  const weightsBytes = cfg.render.params_m * 1e6 * cfg.render.nfe;
-  const activationBytes = tokens * 512 * 2;
-  const bytesMoved = weightsBytes + activationBytes;
+  const work = workOf(cfg);
+  const mfu = cfg.render.mfu;
+  const sensitivity = [mfu / 2, mfu, Math.min(1, mfu * 2)];
 
-  const cameraPixels = cfg.cameras.length * cfg.encoder.input_w * cfg.encoder.input_h;
-  const encoderRatio = cameraPixels / (ANCHOR.encoderCams * ANCHOR.encoderPx);
-
-  const modelWeightsGb = (cfg.render.params_m + cfg.encoder.params_m + ANCHOR.decoderParamsM) / 1000;
-  const activationGb = (tokens * 512 * 2) / 1e9;
-  const memoryGb = modelWeightsGb + activationGb + 0.5;
+  const memoryGb =
+    (cfg.render.params_m * cfg.render.nfe + cfg.encoder.params_m + cfg.decoder.params_m) / 1000 +
+    work.activationsBytes / 1e9 +
+    0.5;
 
   const periphW = cfg.power.peripherals_w ?? 0;
   const worstHw = cfg.hardware.reduce((m, h) => (h.power_w > m.power_w ? h : m), cfg.hardware[0]);
@@ -190,17 +201,24 @@ export function evaluate(cfg) {
   const scanoutMs = cfg.stages.scanout ?? 20;
 
   const rows = cfg.hardware.map((hw) => {
-    const rel = relPeak(hw, dense);
-    const effectiveTops = EFF_FLOOR * ANCHOR.refTops * relativeEfficiency(tokens) * rel;
-    const computeMs = flops / (effectiveTops * 1e12) * 1000;
-    const memoryMs = bytesMoved / (BW_UTIL * hw.bw_gbs * 1e9) * 1000;
-    const chunkMs = Math.max(computeMs, memoryMs);
-    const encoderMs = ANCHOR.encoderMs * encoderRatio * (1 / rel) ** 0.9;
-    const decoderMs = ANCHOR.decoderMs * (1 / rel);
+    const peak = hw.tops_int8 * (dense ? 0.5 : 1);
+    const chunkAt = (m) => {
+      const compute = (work.genFlops / (m * peak * 1e12)) * 1000;
+      const memory = (work.bytes / (BW_UTIL * hw.bw_gbs * 1e9)) * 1000;
+      return Math.max(compute, memory);
+    };
+    const chunkMs = chunkAt(mfu);
+    const chunkLo = chunkAt(sensitivity[2]);   // optimistic: higher mfu
+    const chunkHi = chunkAt(sensitivity[0]);   // pessimistic: half the mfu
+
+    const encoderMs = (work.encoderFlops / (mfu * peak * 1e12)) * 1000;
+    const decoderMs = (work.decoderFlops / (mfu * peak * 1e12)) * 1000;
     const condMs = Math.max(2, encoderMs * 0.2);
     const pipelineMs = exposureMs + captureMs + preprocessMs + encoderMs + condMs + chunkMs + decoderMs + overlayMs + scanoutMs;
     const fpsCapable = (cfg.render.chunk_frames * 1000) / chunkMs;
-    const bwNeed = bytesMoved / (chunkMs / 1000) / 1e9;
+    const fpsLo = (cfg.render.chunk_frames * 1000) / chunkHi;
+    const fpsHi = (cfg.render.chunk_frames * 1000) / chunkLo;
+    const bwNeed = work.bytes / (chunkMs / 1000) / 1e9;
 
     const pDissipated = hw.power_w + periphW * 0.5;
     const thetaNeeded = (cfg.thermal.junction_max_c - cfg.thermal.ambient_max_c) / pDissipated;
@@ -214,42 +232,33 @@ export function evaluate(cfg) {
     };
 
     return {
-      id: hw.id,
-      relPeak: round(rel, 3),
-      derived: hw.derived === true,
-      chunkMs: round(chunkMs),
-      computeMs: round(computeMs),
-      memoryMs: round(memoryMs, 2),
-      fpsCapable: round(fpsCapable),
-      encoderMs: round(encoderMs, 1),
-      decoderMs: round(decoderMs, 1),
-      pipelineMs: round(pipelineMs),
-      bwNeed: round(bwNeed, 1),
-      bwHave: hw.bw_gbs,
-      memoryNeed: round(memoryGb, 2),
-      memoryHave: hw.memory_gb,
-      thetaNeed: round(thetaNeeded, 3),
-      thetaHave: cfg.thermal.theta_ja,
-      powerW: hw.power_w,
-      checks,
-      fail: Object.entries(checks).filter(([, v]) => !v).map(([k]) => k),
+      id: hw.id, derived: hw.derived === true,
+      chunkMs: round(chunkMs), chunkLo: round(chunkLo), chunkHi: round(chunkHi),
+      fpsCapable: round(fpsCapable), fpsRange: [round(fpsLo), round(fpsHi)],
+      encoderMs: round(encoderMs, 1), decoderMs: round(decoderMs, 1), pipelineMs: round(pipelineMs),
+      bwNeed: round(bwNeed, 1), bwHave: hw.bw_gbs,
+      memoryNeed: round(memoryGb, 2), memoryHave: hw.memory_gb,
+      thetaNeed: round(thetaNeeded, 3), thetaHave: cfg.thermal.theta_ja,
+      checks, fail: Object.entries(checks).filter(([, v]) => !v).map(([k]) => k),
     };
   });
 
   return {
     assumptions: {
-      anchor: ANCHOR,
-      tokens,
-      flopsT: round(flops / 1e12, 3),
-      efficiency: round(eff, 4),
-      effectiveTops: round(EFF_FLOOR * ANCHOR.refTops * relativeEfficiency(tokens), 2),
+      patch: PATCH,
+      tokens: work.tokens,
+      linearTflop: round(work.linearFlops / 1e12, 3),
+      attentionTflop: round(work.attnFlops / 1e12, 3),
+      encoderTflop: round(work.encoderFlops / 1e12, 3),
+      decoderTflop: round(work.decoderFlops / 1e12, 3),
+      totalTflop: round(work.flops / 1e12, 3),
+      weightsMb: round(work.weightsBytes / 1e6),
+      activationsMb: round(work.activationsBytes / 1e6),
+      mfu, mfuBand: [round(sensitivity[0], 3), round(sensitivity[2], 3)],
+      bandwidthUtil: BW_UTIL,
       peakConvention: PEAK_CONVENTION,
       dense,
-      bytesMb: round(bytesMoved / 1e6),
-      bandLow: round(eff / 2, 4),
-      bandHigh: round(Math.min(EFF_CEIL, eff * 2), 4),
       chunkAgeMs: round(((cfg.render.chunk_frames - 1) / cfg.display.fps) * 1000),
-      encoderRatio: round(encoderRatio, 2),
     },
     power: {
       worstDrawW: round(worstDrawW),
@@ -266,17 +275,22 @@ function render(cfg, res) {
   const a = res.assumptions;
   const w = (n, d = 1) => (typeof n === "number" ? n.toFixed(d) : String(n));
   L.push(`budget: ${cfg.name}`);
-  L.push(`  generated layer ${cfg.display.w}x${cfg.display.h} @ ${cfg.display.fps} fps, chunk ${cfg.render.chunk_frames} frames, NFE ${cfg.render.nfe}, model ${cfg.render.params_m}M`);
+  L.push(`  generated layer ${cfg.display.w}x${cfg.display.h} @ ${cfg.display.fps} fps, chunk ${cfg.render.chunk_frames} frames, NFE ${cfg.render.nfe}, model ${cfg.render.params_m}M / d${cfg.render.dim} / L${cfg.render.layers}`);
   L.push(`  cameras ${cfg.cameras.length}: ${cfg.cameras.map((c) => `${c.id ?? "cam"} ${c.w}x${c.h}@${c.fps}`).join(", ")}`);
   L.push("");
-  L.push("model (printed, not hidden)");
-  L.push(`  anchor: ${a.anchor.chunkMs} ms/chunk for ${a.anchor.paramsM}M at ${a.anchor.width}x${a.anchor.height}x${a.anchor.frames}, NFE ${a.anchor.nfe}, RTX 3090`);
-  L.push(`  this config: ${a.tokens} tokens/chunk, ${a.flopsT} TFLOP/chunk, ${a.bytesMb} MB moved/chunk`);
-  L.push(`  efficiency used: ${(a.efficiency * 100).toFixed(2)}% of ${a.effectiveTops} effective TOPS (band ${(a.bandLow * 100).toFixed(2)}-${(a.bandHigh * 100).toFixed(2)}%)`);
-  L.push(`  peak convention: ${a.peakConvention} for every candidate and for the anchor (relative, so a dense run gives the same answer)${a.dense ? " — this run is the dense-equivalent check" : ""}`);
-  L.push(`  inherent chunk age (first frame waits for the last input): ${a.chunkAgeMs} ms`);
+  L.push("derivation (all of it arithmetic on this config; nothing borrowed)");
+  L.push(`  tokens/chunk T = ${a.tokens}`);
+  L.push(`  generator  linear 2·P·T·NFE  = ${a.linearTflop} TFLOP`);
+  L.push(`             attention 4·L·d·T² = ${a.attentionTflop} TFLOP`);
+  L.push(`  encoder    2·P·T (all cams) = ${a.encoderTflop} TFLOP`);
+  L.push(`  decoder    2·P·latent cells = ${a.decoderTflop} TFLOP`);
+  L.push(`  total                        = ${a.totalTflop} TFLOP per chunk`);
+  L.push(`  weights ${a.weightsMb} MB + activations ${a.activationsMb} MB per chunk`);
+  L.push(`  MFU ${a.mfu} assumed (band ${a.mfuBand[0]}-${a.mfuBand[1]}), bandwidth utilisation ${a.bandwidthUtil}`);
+  L.push(`  peak convention ${a.peakConvention} for every candidate${a.dense ? " — this run is the dense-equivalent check" : ""}`);
+  L.push(`  contract chunk age (per-frame conditioning): ${a.chunkAgeMs} ms`);
   L.push("");
-  const head = ["hardware", "chunk", "fps", "pipeline", "bw GB/s", "mem GB", "theta", "verdict"];
+  const head = ["hardware", "chunk", "kfps", "pipeline", "bw GB/s", "mem GB", "theta", "verdict"];
   const rows = res.rows.map((r) => [
     `${r.id}${r.derived ? "*" : ""}`,
     `${w(r.chunkMs, 0)} ms`,
@@ -293,10 +307,13 @@ function render(cfg, res) {
   L.push(widths.map((n) => "-".repeat(n)).join("  "));
   for (const r of rows) L.push(line(r));
   L.push("");
+  L.push("sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict");
+  for (const r of res.rows) L.push(`  ${r.id}: ${w(r.chunkHi, 0)} ms / ${w(r.chunkLo, 0)} ms per chunk  →  ${w(r.fpsRange[0], 0)}-${w(r.fpsRange[1], 0)} fps`);
+  L.push("");
   L.push(`power: worst case ${res.power.worstDrawW} W at the load, ${res.power.worstRailW} W on the 12 V rail` +
     (res.power.parkedHours ? `; ${res.power.parkedHours} h parked on an ${cfg.power.battery_wh} Wh battery` : "") +
     (res.power.idleHours ? `; ${res.power.idleHours} h on standby` : ""));
-  if (res.rows.some((r) => r.derived)) L.push("* derived peak: the vendor publishes no INT8 figure for this part; the number is documented in the config note.");
+  if (res.rows.some((r) => r.derived)) L.push("* derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.");
   const failed = res.rows.filter((r) => r.fail.length > 0);
   L.push(failed.length === 0
     ? "verdict: every candidate clears every check at this resolution"

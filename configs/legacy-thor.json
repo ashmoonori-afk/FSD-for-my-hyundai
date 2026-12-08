@@ -35,11 +35,15 @@
   "render": {
     "chunk_frames": 4,
     "nfe": 1,
-    "params_m": 45.6
+    "params_m": 48,
+    "dim": 384,
+    "layers": 12,
+    "mfu": 0.15
   },
   "encoder": {
     "id": "dinov2-s",
     "params_m": 22.1,
+    "patch": 14,
     "input_w": 224,
     "input_h": 392,
     "hz": 15
@@ -83,5 +87,9 @@
       "derived": true
     }
   ],
-  "peak_convention": "sparse-int8"
+  "peak_convention": "sparse-int8",
+  "decoder": {
+    "params_m": 1.22,
+    "upsample_touches": 4
+  }
 }

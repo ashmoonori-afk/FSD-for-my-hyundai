@@ -1,21 +1,31 @@
 budget: legacy-base
-  generated layer 512x288 @ 24 fps, chunk 8 frames, NFE 2, model 45.6M
+  generated layer 512x288 @ 24 fps, chunk 8 frames, NFE 2, model 48M / d384 / L12
   cameras 2: rear 1280x720@30, front 1920x1080@30
 
-model (printed, not hidden)
-  anchor: 26.4 ms/chunk for 45.6M at 256x144x4, NFE 2, RTX 3090
-  this config: 4608 tokens/chunk, 0.84 TFLOP/chunk, 95.9 MB moved/chunk
-  efficiency used: 3.96% of 11.25 effective TOPS (band 1.98-7.92%)
-  peak convention: sparse-int8 for every candidate and for the anchor (relative, so a dense run gives the same answer) — this run is the dense-equivalent check
-  inherent chunk age (first frame waits for the last input): 291.7 ms
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 4608
+  generator  linear 2·P·T·NFE  = 0.885 TFLOP
+             attention 4·L·d·T² = 0.391 TFLOP
+  encoder    2·P·T (all cams) = 0.317 TFLOP
+  decoder    2·P·latent cells = 0.18 TFLOP
+  total                        = 1.773 TFLOP per chunk
+  weights 238.6 MB + activations 7.1 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate — this run is the dense-equivalent check
+  contract chunk age (per-frame conditioning): 291.7 ms
 
-hardware     chunk   fps  pipeline  bw GB/s  mem GB   theta      verdict
------------  ------  ---  --------  -------  -------  ---------  ------------
-orin-nx-16   212 ms  38   308 ms    0.5/102  0.6/16   0.81/0.35  FAIL latency
-agx-orin-64  77 ms   104  158 ms    1.2/205  0.6/64   0.38/0.35  PASS
-thor-t5000*  41 ms   195  117 ms    2.3/273  0.6/128  0.18/0.35  FAIL thermal
+hardware     chunk   kfps  pipeline  bw GB/s  mem GB   theta      verdict
+-----------  ------  ----  --------  -------  -------  ---------  ------------
+orin-nx-16   170 ms  47    314 ms    1.4/102  0.6/16   0.81/0.35  FAIL latency
+agx-orin-64  62 ms   129   158 ms    4.0/205  0.6/64   0.38/0.35  PASS
+thor-t5000*  33 ms   243   117 ms    7.5/273  0.6/128  0.18/0.35  FAIL thermal
+
+sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict
+  orin-nx-16: 340 ms / 85 ms per chunk  →  24-94 fps
+  agx-orin-64: 124 ms / 31 ms per chunk  →  65-259 fps
+  thor-t5000: 66 ms / 17 ms per chunk  →  122-486 fps
 
 power: worst case 142 W at the load, 161.4 W on the 12 V rail; 4.2 h parked on an 840 Wh battery; 1478.4 h on standby
-* derived peak: the vendor publishes no INT8 figure for this part; the number is documented in the config note.
+* derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.
 verdict: 2 of 3 candidates fail; see the failing column per row
 EXIT=0

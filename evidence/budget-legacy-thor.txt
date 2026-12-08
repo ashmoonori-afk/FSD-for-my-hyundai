@@ -1,20 +1,29 @@
 budget: legacy-thor
-  generated layer 640x360 @ 30 fps, chunk 4 frames, NFE 1, model 45.6M
+  generated layer 640x360 @ 30 fps, chunk 4 frames, NFE 1, model 48M / d384 / L12
   cameras 4: rear 1280x720@30, front 1920x1080@30, left-mirror 1280x720@30, right-mirror 1280x720@30
 
-model (printed, not hidden)
-  anchor: 26.4 ms/chunk for 45.6M at 256x144x4, NFE 2, RTX 3090
-  this config: 3680 tokens/chunk, 0.336 TFLOP/chunk, 49.4 MB moved/chunk
-  efficiency used: 3.54% of 10.05 effective TOPS (band 1.77-7.08%)
-  peak convention: sparse-int8 for every candidate and for the anchor (relative, so a dense run gives the same answer)
-  inherent chunk age (first frame waits for the last input): 100 ms
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 3680
+  generator  linear 2·P·T·NFE  = 0.353 TFLOP
+             attention 4·L·d·T² = 0.25 TFLOP
+  encoder    2·P·T (all cams) = 0.317 TFLOP
+  decoder    2·P·latent cells = 0.141 TFLOP
+  total                        = 1.06 TFLOP per chunk
+  weights 142.6 MB + activations 5.7 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate
+  contract chunk age (per-frame conditioning): 100 ms
 
-hardware     chunk  fps  pipeline  bw GB/s  mem GB   theta      verdict
------------  -----  ---  --------  -------  -------  ---------  -------
-agx-orin-64  35 ms  116  114 ms    1.4/205  0.6/64   0.44/0.12  PASS
-thor-t5000*  18 ms  218  92 ms     2.7/273  0.6/128  0.22/0.12  PASS
+hardware     chunk  kfps  pipeline  bw GB/s   mem GB   theta      verdict
+-----------  -----  ----  --------  --------  -------  ---------  -------
+agx-orin-64  15 ms  274   93 ms     10.1/205  0.6/64   0.44/0.12  PASS
+thor-t5000*  8 ms   515   81 ms     19.1/273  0.6/128  0.22/0.12  PASS
+
+sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict
+  agx-orin-64: 29 ms / 7 ms per chunk  →  137-547 fps
+  thor-t5000: 16 ms / 4 ms per chunk  →  257-1029 fps
 
 power: worst case 146 W at the load, 165.9 W on the 12 V rail; 4.1 h parked on an 840 Wh battery; 1478.4 h on standby
-* derived peak: the vendor publishes no INT8 figure for this part; the number is documented in the config note.
+* derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.
 verdict: every candidate clears every check at this resolution
 EXIT=0

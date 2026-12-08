@@ -1,0 +1,38 @@
+# Open-source ledger
+
+Every algorithm this design uses comes from a repository here. Each row records the licence and the
+commit that was current on 2026-12-08, so a build can pin exactly what was reviewed.
+
+| id | what we take | repository | licence | pinned commit | how it is used |
+|----|--------------|------------|---------|---------------|----------------|
+| O1 | MeanFlow / iMF: the average-velocity objective and one-step sampling | https://github.com/Lyy-iiis/imeanflow (official iMF) | MIT | bf60cd7 | the training objective and the sampler in `docs/05` §4 |
+| O2 | MeanFlow in PyTorch, for the port we would actually run | https://github.com/haidog-yaqub/MeanFlow | MIT | 787c240 | reference implementation to port; not vendored |
+| O3 | DINOv2: self-supervised ViT features (the UVE substitute) | https://github.com/facebookresearch/dinov2 | Apache-2.0 | 7764ea0 | frozen encoder; weights fetched at build time |
+| O4 | SigLIP 2 / big_vision: the second encoder candidate | https://github.com/google-research/big_vision | Apache-2.0 | 7f662ce | benchmark against O3, not shipped by default |
+| O5 | TAESD: tiny autoencoder decoder | https://github.com/madebyollin/taesd | MIT | fdbae2d | the decoder stage in `docs/03` §3 |
+| O6 | gsplat: CUDA Gaussian-splat rasteriser | https://github.com/nerfstudio-project/gsplat | Apache-2.0 | 512d366 | the baked static layer in `docs/03` §5 |
+| O7 | nuScenes devkit: evaluation data and calibration tooling | https://github.com/nutonomy/nuscenes-devkit | **NOASSERTION** (dataset terms are non-commercial) | b40adc4 | evaluation only; never shipped, never used to train a product |
+| O8 | ONNX Runtime: the deployment runtime for the quantised graph | https://github.com/microsoft/onnxruntime | MIT | 103bddc | inference on the module |
+
+## Licences that constrain what this project may become
+
+- **O7 is evaluation-only.** The nuScenes devkit is not OSI-licensed and the dataset carries
+  non-commercial terms. Any model trained on it stays a research artefact. The design therefore
+  treats public datasets as an *evaluation* set, and the training set as data the owner collects.
+- **The original 3D Gaussian Splatting repository** (`graphdeco-inria/gaussian-splatting`) is
+  research-only (NOASSERTION, non-commercial). This project uses **gsplat (O6, Apache-2.0)** instead,
+  which matters if the work ever leaves the driveway.
+- **PyTorch** (`pytorch/pytorch`) reports NOASSERTION on GitHub; its licence is BSD-3-Clause-style.
+  Read `LICENSE` in the pin before shipping.
+- NVIDIA TensorRT and CUDA are free to use but proprietary; the deployment path here is ONNX
+  Runtime (O8) so the design does not depend on them.
+
+## What is *not* from open source, and is therefore ours to justify
+
+- the architecture (which stages exist, their interfaces, the degradation ladder);
+- the hybrid rendering split (baked static layer + generated dynamic layer + analytic overlay);
+- every number in `tools/budget.mjs`, which is arithmetic on the config;
+- the safety argument and the legal reading in `docs/06`.
+
+Those are design decisions, and the documents say so where they appear. They are not cited to a
+paper or a book, because there is nothing to cite: they are this project's proposal.
