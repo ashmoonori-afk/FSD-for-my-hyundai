@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 560" role="img" aria-labelledby="title desc" font-family="ui-sans-serif, system-ui, 'Segoe UI', sans-serif">
+  <title id="title">Latency and information age of the base configuration</title>
+  <desc id="desc">A stacked bar showing 157.5 milliseconds of pipeline from camera frame to photons, dominated by a 77 millisecond generated chunk, plus a second bar showing the inherent chunk age of 292 milliseconds that the frame waits inside the playback buffer.</desc>
+
+  <rect width="1160" height="560" fill="#fbfbfa"/>
+  <text x="40" y="40" font-size="16" font-weight="600" fill="#2a2a26">Where the time goes — base config, AGX Orin, 512×288 @ 24 fps</text>
+  <text x="40" y="64" font-size="13" fill="#6b6a64">pipeline latency 157.5 ms (target &lt; 250 ms) · inherent chunk age 291.7 ms · information age ≈ 450 ms worst case</text>
+
+  <g font-size="12" fill="#3a3a36">
+    <!-- 0..160ms mapped to 120..1040 -->
+    <g stroke="#ddd9d0" stroke-width="1">
+      <line x1="120" y1="110" x2="120" y2="470"/>
+      <line x1="350" y1="110" x2="350" y2="470"/>
+      <line x1="580" y1="110" x2="580" y2="470"/>
+      <line x1="810" y1="110" x2="810" y2="470"/>
+      <line x1="1040" y1="110" x2="1040" y2="470"/>
+    </g>
+    <g text-anchor="middle" fill="#6b6a64">
+      <text x="120" y="490">0</text><text x="350" y="490">40</text><text x="580" y="490">80</text>
+      <text x="810" y="490">120</text><text x="1040" y="490">160 ms</text>
+    </g>
+
+    <!-- segments: 120 + ms*5.75 -->
+    <g stroke="#fbfbfa" stroke-width="1.5">
+      <rect x="120" y="140" width="191" height="54" fill="#cfd9e3"/>   <!-- 33.3 -->
+      <rect x="311" y="140" width="46"  height="54" fill="#b9c9da"/>   <!-- 8 -->
+      <rect x="357" y="140" width="23"  height="54" fill="#a3b7cc"/>   <!-- 4 -->
+      <rect x="380" y="140" width="19"  height="54" fill="#8ea9c2"/>   <!-- 3.3 -->
+      <rect x="399" y="140" width="12"  height="54" fill="#789ab7"/>   <!-- 2 -->
+      <rect x="411" y="140" width="444" height="54" fill="#4a7fae"/>   <!-- 77.2 -->
+      <rect x="855" y="140" width="33"  height="54" fill="#6f93b8"/>   <!-- 5.8 -->
+      <rect x="888" y="140" width="23"  height="54" fill="#93a9bf"/>   <!-- 4 -->
+      <rect x="911" y="140" width="115" height="54" fill="#c2cdd8"/>   <!-- 20 -->
+    </g>
+    <text x="215" y="128" text-anchor="middle" font-size="11" fill="#3a3a36">exposure 33.3</text>
+    <text x="333" y="128" text-anchor="middle" font-size="11">capture 8</text>
+    <text x="368" y="128" text-anchor="middle" font-size="11">pre 4</text>
+    <text x="390" y="128" text-anchor="middle" font-size="11">enc 3.3</text>
+    <text x="633" y="128" text-anchor="middle" font-size="11" fill="#ffffff">generator chunk 77.2</text>
+    <text x="872" y="128" text-anchor="middle" font-size="11">dec 5.8</text>
+    <text x="900" y="128" text-anchor="middle" font-size="11">ovl 4</text>
+    <text x="968" y="128" text-anchor="middle" font-size="11">scan-out 20</text>
+
+    <text x="120" y="222" font-size="13" font-weight="600">camera frame → newest generated frame → photons</text>
+
+    <!-- second bar: information age -->
+    <rect x="120" y="270" width="444" height="54" fill="#8a5a4a"/>
+    <rect x="564" y="270" width="906" height="54" fill="#d8c6bd"/>
+    <text x="330" y="302" fill="#ffffff" font-size="12">pipeline 157 ms</text>
+    <text x="700" y="302" fill="#5a4038" font-size="12">chunk age 292 ms (7 of 8 frames play out before the first is replaced)</text>
+    <text x="120" y="252" font-size="13" font-weight="600">what the driver is actually looking at</text>
+    <text x="120" y="352" font-size="12" fill="#7a3a20">mean information age ≈ 157 + 146 = 303 ms; worst case ≈ 449 ms. Tesla's own hands-on reports: about 1 s.</text>
+
+    <!-- notes -->
+    <g font-size="12" fill="#3a3a36">
+      <text x="120" y="404" font-weight="600">Why the chunk dominates</text>
+      <text x="120" y="426">cost ∝ output pixels × frames × NFE. 512×288×8 is 12.5× the reference's 256×144×4 at the same NFE.</text>
+      <text x="120" y="446">at 1920×1080×8 the same model needs 291 ms/chunk on AGX Orin — 28 fps capacity, 371 ms pipeline (see evidence/budget-panel-native.txt).</text>
+      <text x="120" y="466">that is the pixel wall, and the reason the architecture generates a small layer instead of the whole panel.</text>
+    </g>
+  </g>
+</svg>

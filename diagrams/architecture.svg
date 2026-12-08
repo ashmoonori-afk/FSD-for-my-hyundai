@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 720" role="img" aria-labelledby="title desc" font-family="ui-sans-serif, system-ui, 'Segoe UI', sans-serif">
+  <title id="title">Legacy Reality View retrofit architecture</title>
+  <desc id="desc">Camera and GPS and CAN read-only inputs feed a capture and time base layer, then an encoder, a conditional MeanFlow generator and a baked 3DGS layer, joined in a compositor, and shown on a panel. A supervisor watches health and drives a degradation ladder.</desc>
+
+  <rect width="1160" height="720" fill="#fbfbfa"/>
+
+  <g stroke="#b9b6ae" stroke-width="1.5" fill="none">
+    <path d="M250 158 V210"/>
+    <path d="M250 286 V330"/>
+    <path d="M250 408 V452"/>
+    <path d="M700 408 V452"/>
+    <path d="M640 352 H700 V408"/>
+    <path d="M330 520 H520"/>
+    <path d="M520 492 V520"/>
+  </g>
+  <g fill="#b9b6ae">
+    <polygon points="250,214 244,202 256,202"/>
+    <polygon points="250,334 244,322 256,322"/>
+    <polygon points="250,456 244,444 256,444"/>
+    <polygon points="700,456 694,444 706,444"/>
+    <polygon points="524,520 512,514 512,526"/>
+  </g>
+
+  <g font-size="13" fill="#3a3a36">
+    <rect x="40" y="60" width="420" height="98" rx="8" fill="#ffffff" stroke="#2f5d8a" stroke-width="1.5"/>
+    <text x="56" y="86" font-size="14" font-weight="600">Existing car sensors (read-only taps)</text>
+    <text x="56" y="110">rear CVBS · front UVC · mirror cameras</text>
+    <text x="56" y="130">GPS PPS  ·  OBD-II CAN (TX not populated)</text>
+
+    <rect x="40" y="214" width="420" height="72" rx="8" fill="#eef3f8" stroke="#2f5d8a"/>
+    <text x="56" y="240" font-size="14" font-weight="600">capture + time base</text>
+    <text x="56" y="264">per-frame t_capture · PPS-disciplined clock · drift logged</text>
+
+    <rect x="40" y="334" width="420" height="74" rx="8" fill="#eef3f8" stroke="#2f5d8a"/>
+    <text x="56" y="360" font-size="14" font-weight="600">encoder — DINOv2-S, 15 Hz</text>
+    <text x="56" y="384">2,688 tokens → compress to 256</text>
+
+    <rect x="40" y="452" width="420" height="136" rx="8" fill="#e8f0e6" stroke="#3f7a44"/>
+    <text x="56" y="478" font-size="14" font-weight="600">generator — conditional MeanFlow DiT, 45.6M</text>
+    <text x="56" y="502">8-frame chunk · 512×288 · NFE 2 · 77 ms (AGX Orin)</text>
+    <text x="56" y="524">seed: previous chunk + noise</text>
+    <text x="56" y="546">decoder: TAESD, 5.8 ms</text>
+    <text x="56" y="568" fill="#7a3a20">the expensive, plausible, sometimes-invented layer</text>
+
+    <rect x="520" y="452" width="360" height="136" rx="8" fill="#f2efe6" stroke="#8a7a3a"/>
+    <text x="536" y="478" font-size="14" font-weight="600">baked static world — 3DGS tiles</text>
+    <text x="536" y="502">reconstructed offline per route</text>
+    <text x="536" y="524">rendered at panel resolution</text>
+    <text x="536" y="546">rebuilt when cameras disagree</text>
+    <text x="536" y="568" fill="#5a5220">the cheap, large, mostly-correct layer</text>
+
+    <rect x="520" y="214" width="360" height="170" rx="8" fill="#ffffff" stroke="#2f5d8a" stroke-width="1.5"/>
+    <text x="536" y="240" font-size="14" font-weight="600">compositor</text>
+    <text x="536" y="264">virtual camera pose · depth test</text>
+    <text x="536" y="286">upscale 512×288 → 1280×720</text>
+    <text x="536" y="308">path ribbon · chevrons · target box</text>
+    <text x="536" y="330">observed-vs-inferred treatment</text>
+    <text x="536" y="356" fill="#7a3a20">sharp overlay at native resolution</text>
+
+    <rect x="920" y="214" width="200" height="170" rx="8" fill="#eef3f8" stroke="#2f5d8a"/>
+    <text x="936" y="240" font-size="14" font-weight="600">display</text>
+    <text x="936" y="264">1280×720 panel</text>
+    <text x="936" y="286">HDMI 2.0 / MIPI-DSI</text>
+    <text x="936" y="312" fill="#7a3a20">passenger or parked</text>
+    <text x="936" y="332" fill="#7a3a20">— never the driver</text>
+
+    <rect x="40" y="614" width="1080" height="72" rx="8" fill="#f6eeee" stroke="#9a4a44"/>
+    <text x="56" y="640" font-size="14" font-weight="600">supervisor — health → degradation ladder</text>
+    <text x="56" y="664">L0 hybrid · L1 half rate · L2 baked only · L3 vector view · L4 off        triggers: P95 latency, invented ratio, temperature, camera fault</text>
+  </g>
+
+  <g font-size="12" fill="#6b6a64">
+    <text x="40" y="34" font-size="15" font-weight="600" fill="#2a2a26">Legacy Reality View retrofit — compute only, no actuation</text>
+    <text x="920" y="404">no write path to steering,</text>
+    <text x="920" y="422">braking or powertrain</text>
+  </g>
+</svg>

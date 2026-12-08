@@ -1,0 +1,100 @@
+# legacy-reality-view
+
+A design for putting a Tesla-Reality-View-style **generated drone view** into a legacy car by adding
+compute only — no surround-camera retrofit, no steering or braking interface, no new sensors.
+
+The work starts from what Tesla shipped in FSD v15 in November 2026 and asks the two questions that
+matter if you are not Tesla: *what is actually disclosed*, and *what breaks when you try to do it on
+a car that was never wired for it*.
+
+## Docs
+
+| read this | for |
+|---|---|
+| [00 — scope](docs/00-scope.md) | what compute-only means, and the three assumptions |
+| [01 — research](docs/01-research.md) | the disclosed pipeline, and how much the reference is worth |
+| [02 — limits](docs/02-limits.md) | 17 limits, their causes, and the three mitigations that carry the design |
+| [03 — architecture](docs/03-architecture.md) | blocks, interfaces, latency and compute budgets |
+| [04 — BOM](docs/04-bom.md) | what to buy and how to verify it before it goes in the car |
+| [05 — software](docs/05-software-pipeline.md) | processes, time base, the data bootstrap loop, evaluation |
+| [06 — safety and law](docs/06-safety-legal.md) | hazards, controls, Korean road law, privacy |
+| [07 — roadmap](docs/07-roadmap-and-experiments.md) | ten experiments and five ways the design dies |
+| [claims](research/claims.md) | every claim with a status and a source id |
+| [sources](research/sources.md) | S1-S15 with snapshots |
+
+## What is in here
+
+- **Research** (`docs/01-research.md`, `research/`): the disclosed pipeline — a shared UVE feature
+  trunk, a ~3B action head, a forked ~1B conditional MeanFlow display generator, 18 Hz features,
+  8-frame chunks at 36 fps, half a TRIP engine — with every claim tagged `public`, `inferred` or
+  `unverified`, and a snapshot of every source.
+- **Limits** (`docs/02-limits.md`): 17 named limits with cause, evidence, mitigation and confidence.
+  One of them is `blocked`: actuation is not available to a compute-only retrofit.
+- **Architecture** (`docs/03-architecture.md`): capture, time base, encoder, hybrid renderer,
+  compositor, display, power, thermal, read-only CAN, supervisor and a five-step degradation ladder.
+- **Budget** (`tools/budget.mjs`): a transparent roofline model with one measured anchor. It prints
+  its assumptions and a per-hardware PASS/FAIL, and it is what the architecture's numbers come from.
+- **BOM, pipeline, safety, experiments** (`docs/04`-`07`).
+
+## Quick start
+
+```bash
+node tools/budget.mjs --config configs/legacy-base.json     # base car, AGX Orin class
+node tools/budget.mjs --config configs/legacy-thor.json     # 4 cameras, Thor class
+node tools/budget.mjs --config configs/panel-native.json    # the naive 1080p design
+node tools/budget.mjs --config configs/bad.json             # must fail with a named error
+node tools/verify.mjs                                       # citation gate
+node tools/linkcheck.mjs .                                  # relative link gate
+```
+
+No dependencies. Node 22 or newer.
+
+## The short version of the result
+
+| generated layer | module | chunk | pipeline | verdict |
+|---|---|---|---|---|
+| 512×288 @ 24 fps | AGX Orin 64 GB | 77 ms | 158 ms | fits |
+| 512×288 @ 24 fps | Orin NX 16 GB | 212 ms | 308 ms | misses latency |
+| 640×360 @ 30 fps | AGX Orin 64 GB | 35 ms | 114 ms | fits |
+| 1920×1080 @ 30 fps | AGX Orin 64 GB | 291 ms | 371 ms | misses fps and latency |
+
+The pixel wall is the whole story: cost tracks output pixels × frames × NFE. That is why the design
+generates a small dynamic layer and composites it over a baked 3DGS static layer, instead of asking
+a 60 W module to paint 1080p 30 times a second.
+
+## What this is not
+
+Read this list before anything else in the repository:
+
+1. **Not a Tesla reproduction.** "STF" is not a Tesla term; it is the request's shorthand for the
+   shared feature trunk. Tesla's model weights, UVE, teacher world model and data are not public and
+   are not approximated here as if they were.
+2. **Not a driving feature.** There is no write path to steering, braking or throttle. The display
+   cannot make the car do anything, and the design says so in every document.
+3. **Not a complete camera rig.** A legacy car does not have eight synchronised, calibrated cameras.
+   This design works from one to four existing feeds and states the cost (limits L1-L5).
+4. **Not legal for the driver to watch while driving.** Korean road law restricts video visible to
+   the driver, and this retrofit has no type approval. Passenger or parked use only, until a lawyer
+   says otherwise (`docs/06-safety-legal.md`).
+5. **Not a benchmark.** The only measured number in the budget model is one 3090 run at 256×144
+   taken from a self-published book; the book's own results are modest (its model scored below a
+   last-frame copy on its held-out scenes). Treat every figure as a band to be measured, and
+   `docs/07-roadmap-and-experiments.md` E1 as the first thing to run.
+6. **Not finished.** This is the design and the budget, not a working renderer. The roadmap names
+   what would falsify it.
+
+## Layout
+
+```
+docs/            00 scope, 01 research, 02 limits, 03 architecture, 04 BOM,
+                 05 software, 06 safety/legal, 07 roadmap
+research/        claims.md (claim ledger), sources.md (S1-S15), snapshots/
+configs/         budget inputs: base, thor, native-panel, invalid
+tools/           budget.mjs, verify.mjs, linkcheck.mjs
+evidence/        captured output of every command quoted in docs/
+diagrams/        architecture and pipeline SVGs
+```
+## License
+
+MIT. The sources in `research/snapshots/` remain the property of their authors; they are stored
+for review, not redistribution.
