@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "description": "The same loop, tuned on recorded shadow logs instead of simulator scenes. A log supplies conditions, not outcomes: the metric is predictedCrossTrackRms, produced by replaying each sampled lane state through the project's kinematic plant with the candidate policy.",
+  "description": "The same loop, tuned on shadow logs instead of simulator scenes. Both logs are synthetic fixtures that tools/logsim.mjs regenerates in a temp directory from the declared seed and duration, so a fresh clone can replay this corpus; no real drive is involved. A log supplies conditions, not outcomes: the metric is predictedCrossTrackRms, a lateral-only proxy produced by replaying each sampled lane state through the project's kinematic plant with the candidate policy.",
   "metrics": [
-    { "id": "crossTrackRms", "unit": "m", "direction": "min", "note": "for log scenes this is predictedCrossTrackRms — a prediction, not a measurement" },
-    { "id": "maxCrossTrack", "unit": "m", "direction": "min", "note": "worst predicted excursion across the sampled conditions" },
-    { "id": "minGap", "unit": "m", "direction": "max", "note": "unused by log-only corpora" },
-    { "id": "collisions", "count": true, "direction": "min", "note": "a log cannot produce a collision; the gate still requires zero" }
+    { "id": "crossTrackRms", "unit": "m", "direction": "min", "note": "for log scenes this is predictedCrossTrackRms over every step of every rollout — a prediction, not a measurement" },
+    { "id": "maxCrossTrack", "unit": "m", "direction": "min", "note": "peak predicted excursion across the sampled conditions" },
+    { "id": "minGap", "unit": "m", "direction": "max", "note": "not evaluated on a log-only corpus (null)" },
+    { "id": "collisions", "count": true, "direction": "min", "note": "not evaluated on a log-only corpus (null); TTC parameters cannot be tuned here" }
   ],
   "gate": { "maxCrossTrack": 2.0, "collisions": 0 },
   "rounds": 2,
   "scenes": [
-    { "id": "log-train-01", "kind": "log", "split": "train", "dir": "evidence/logs/train-01", "args": { "stride": 40, "maxConditions": 25 } },
-    { "id": "log-test-01", "kind": "log", "split": "test", "dir": "evidence/logs/test-01", "args": { "stride": 40, "maxConditions": 25 } }
+    { "id": "log-train-01", "kind": "log", "split": "train", "synthetic": { "seed": 31, "seconds": 8 }, "args": { "stride": 10, "maxConditions": 25 } },
+    { "id": "log-test-01", "kind": "log", "split": "test", "synthetic": { "seed": 32, "seconds": 8 }, "args": { "stride": 10, "maxConditions": 25 } }
   ],
   "space": {
     "laneCap": [0.4, 0.55, 0.7],

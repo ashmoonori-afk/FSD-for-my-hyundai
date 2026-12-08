@@ -513,20 +513,22 @@ export function runE6({ seed = 21, v = 12, seconds = 40, dt = 0.02, offset = 1.0
     delta = Math.max(-cap, Math.min(cap, delta));
 
     const e = sample.crossTrack;
-    if (t > 15) { eSq += e * e; eN += 1; chatter += (delta - deltaPrev) ** 2; maxE = Math.max(maxE, Math.abs(e)); }
+    maxE = Math.max(maxE, Math.abs(e)); // the safety peak covers every step, the transient included
+    if (t > 15) { eSq += e * e; eN += 1; chatter += (delta - deltaPrev) ** 2; }
     deltaPrev = delta;
 
     deltaApplied += ((delta - deltaApplied) * dt) / 0.15;
     truth = bicycleStep(truth, deltaApplied, 0, dt, P);
   }
+  maxE = Math.max(maxE, Math.abs(pathSample(path, truth.x, truth.y).crossTrack));
   const deg = (rad) => (rad * 180) / Math.PI;
   return {
     scenario: scheduled ? "e6-scheduled" : "e6-fixed",
     delayMs,
     noiseLatM: sigmaLat,
     noisePsiDeg: sigmaPsiDeg,
-    crossTrackRmsAfter15sM: round(Math.sqrt(eSq / Math.max(eN, 1)), 3),
-    maxCrossTrackM: round(maxE, 3),
+    crossTrackRmsAfter15sM: eN ? round(Math.sqrt(eSq / eN), 3) : null, // no scored sample is unavailable, not zero
+    maxCrossTrackM: maxE,
     chatterDegPerStep: round(deg(Math.sqrt(chatter / Math.max(eN, 1))), 3),
     saturationRatio: round(sat / steps, 3),
     finalCrossTrackM: round(stanley(truth, path, P).crossTrack, 3),

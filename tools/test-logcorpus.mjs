@@ -5,7 +5,8 @@
 import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LogSceneError, logHash, logScene } from "./logcorpus.mjs";
+import { LogSceneError, logHash, logScene, predict } from "./logcorpus.mjs";
+import { DEFAULT_PARAMS } from "./control.mjs";
 import { generate } from "./logsim.mjs";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "lrv-logscene-"));
@@ -83,6 +84,19 @@ export function runLogCorpusTests(assert) {
       s.evaluate({ laneCap: 0.5 });
       const after = statSync(join(dir, "manifest.json")).mtimeMs;
       return { pass: before === after };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  })());
+
+  assert("a constant 1 m error with zero authority predicts an RMS of 1 m, not a scaled peak (review G5)", (() => {
+    const r = predict([{ cross_track_m: 1, heading_rad: 0 }], { ...DEFAULT_PARAMS, laneCap: 0 }, 3);
+    return { pass: Math.abs(r.predictedCrossTrackRms - 1) < 1e-9 && Math.abs(r.maxCrossTrack - 1) < 1e-9, detail: `rms ${r.predictedCrossTrackRms}` };
+  })());
+
+  assert("a zero stride or horizon is refused, not silently sampled (review G7)", (() => {
+    const dir = tmp();
+    try {
+      generate(dir, { seconds: 5 });
+      return { pass: isErr(() => logScene(dir, { id: "z", split: "train", stride: 0 }), "LOGSCENE_INVALID") && isErr(() => logScene(dir, { id: "h", split: "train", horizonS: 0 }), "LOGSCENE_INVALID") };
     } finally { rmSync(dir, { recursive: true, force: true }); }
   })());
 

@@ -9,7 +9,8 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, truncateSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { LoggerError, crcOf, normalizeConfig, openLogger } from "./logger.mjs";
+import { LoggerError, crcOf, normalizeConfig, openLogger, portableConfig } from "./logger.mjs";
+import { logHash } from "./logcorpus.mjs";
 import { check } from "./logcheck.mjs";
 import { replay } from "./logreplay.mjs";
 import { generate } from "./logsim.mjs";
@@ -66,7 +67,7 @@ export function runLoggerTests(assert) {
       logger.close();
       const files = readdirSync(dir).filter((f) => f.startsWith("seg-"));
       const biggest = Math.max(...files.map((f) => statSync(join(dir, f)).size));
-      return { pass: files.length > 1 && biggest < 4096 + 400, detail: `${files.length} segments, biggest ${biggest}` };
+      return { pass: files.length > 1 && biggest <= 4096, detail: `${files.length} segments, biggest ${biggest}` };
     } finally { rmSync(dir, { recursive: true, force: true }); }
   })());
 
@@ -191,9 +192,10 @@ export function runLoggerTests(assert) {
       logger.enqueue("wheel", { v: 1 });
       logger.flush();
       logger.close();
-      const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
-      const expected = normalizeConfig({ ...raw, dir });
-      return { pass: JSON.stringify(m.config) === JSON.stringify({ ...expected, dir }), detail: JSON.stringify(m.config).slice(0, 80) };
+      const text = readFileSync(join(dir, "manifest.json"), "utf8");
+      const expected = portableConfig(normalizeConfig(raw));
+      // The output path names the host, so it is not persisted (review G12).
+      return { pass: JSON.stringify(JSON.parse(text).config) === JSON.stringify(expected) && !text.includes(dir), detail: JSON.stringify(expected).slice(0, 80) };
     } finally { rmSync(dir, { recursive: true, force: true }); }
   })());
 
@@ -259,6 +261,88 @@ export function runLoggerTests(assert) {
       const r = check(dir);
       return { pass: r.ok && bytes > 50_000, detail: `${bytes} bytes, ${r.stats.segments} segments` };
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  })());
+
+  assert("a second recording into a used directory is refused and leaves the first byte for byte (review G6)", (() => {
+    const dir = tmp();
+    try {
+      generate(dir, { seconds: 3 });
+      const snapshot = () => readdirSync(dir).sort().map((f) => f + "\0" + readFileSync(join(dir, f), "utf8")).join("\0");
+      const before = snapshot();
+      const refused = isLoggerError(() => openLogger({ dir, sensors: [{ id: "wheel", hz: 50 }] }), "LOGGER_DIR_IN_USE");
+      return { pass: refused && snapshot() === before };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  })());
+
+  assert("a declared sensor that never reports, or a lane record without its fields, fails the check (review G11)", (() => {
+    const dir = tmp(), dir2 = tmp();
+    try {
+      const a = openLogger({ dir, sensors: [{ id: "wheel", hz: 50 }, { id: "gyro", hz: 50 }] }, (() => { let t = 0n; return () => (t += 20_000_000n); })());
+      for (let i = 0; i < 300; i++) a.enqueue("gyro", { r: 0 });
+      a.close();
+      const b = openLogger({ dir: dir2, sensors: [{ id: "lane", hz: 50 }] }, (() => { let t = 0n; return () => (t += 20_000_000n); })());
+      for (let i = 0; i < 300; i++) b.enqueue("lane", { heading_rad: 0 });
+      b.close();
+      const ra = check(dir), rb = check(dir2);
+      return { pass: ra.problems.some((x) => x.includes("wheel") && x.includes("absent")) && rb.problems.some((x) => x.includes("lane.cross_track_m")), detail: `${ra.problems[0]} | ${rb.problems[0]}` };
+    } finally { rmSync(dir, { recursive: true, force: true }); rmSync(dir2, { recursive: true, force: true }); }
+  })());
+
+  assert("a string storeImages and a payload that overwrites the envelope are refused (review G12)", (() => {
+    const dir = tmp();
+    try {
+      const badFlag = isLoggerError(() => normalizeConfig({ dir, sensors: [{ id: "w", hz: 1 }], privacy: { storeImages: "false" } }), "LOGGER_INVALID_CONFIG");
+      const logger = openLogger({ dir, sensors: [{ id: "wheel", hz: 50 }] });
+      const reserved = isLoggerError(() => logger.enqueue("wheel", { v: 1, seq: 99 }), "LOGGER_RESERVED_FIELD");
+      logger.close();
+      return { pass: badFlag && reserved };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  })());
+
+  assert("a full queue charges the record it evicts, not the one that arrived (review G18)", (() => {
+    const dir = tmp();
+    try {
+      const logger = openLogger({ dir, sensors: [{ id: "a", hz: 1 }, { id: "b", hz: 1 }], maxQueue: 1 });
+      logger.enqueue("a", { v: 1 });
+      logger.enqueue("b", { v: 2 });
+      const d = logger.drops;
+      logger.close();
+      return { pass: d.a === 1 && d.b === undefined, detail: JSON.stringify(d) };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  })());
+
+  assert("segments are bounded in bytes, multi-byte text included, and an oversize record is refused (review G20)", (() => {
+    const dir = tmp();
+    try {
+      const logger = openLogger({ dir, sensors: [{ id: "note", hz: 50 }], maxSegmentBytes: 2048, maxSegments: 50 }, (() => { let t = 0n; return () => (t += 20_000_000n); })());
+      for (let i = 0; i < 60; i++) logger.enqueue("note", { text: "é".repeat(100) });
+      const oversize = isLoggerError(() => logger.enqueue("note", { text: "é".repeat(1000) }), "LOGGER_RECORD_TOO_LARGE");
+      logger.close();
+      const biggest = Math.max(...readdirSync(dir).filter((f) => f.startsWith("seg-")).map((f) => statSync(join(dir, f)).size));
+      return { pass: oversize && biggest <= 2048, detail: `biggest ${biggest} bytes` };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  })());
+
+  assert("a synthetic log is reproducible byte for byte from its seed (review G4)", (() => {
+    const a = tmp(), b = tmp(), c = tmp();
+    try {
+      generate(join(a, "log"), { seconds: 4, seed: 7 });
+      generate(join(b, "log"), { seconds: 4, seed: 7 });
+      generate(join(c, "log"), { seconds: 4, seed: 8 });
+      const [ha, hb, hc] = [a, b, c].map((d) => logHash(join(d, "log")));
+      return { pass: ha === hb && ha !== hc, detail: `${ha.slice(0, 8)} ${hb.slice(0, 8)} ${hc.slice(0, 8)}` };
+    } finally { for (const d of [a, b, c]) rmSync(d, { recursive: true, force: true }); }
+  })());
+
+  assert("replay refuses a manifest with no records and follows a turning fixture (review G10)", (() => {
+    const empty = tmp(), dir = tmp();
+    try {
+      writeFileSync(join(empty, "manifest.json"), "{}");
+      generate(dir, { seconds: 20 });
+      const e = replay(empty), r = replay(dir);
+      const yawRate = r.state[4]; // the fixture turns at 12 m/s on a 120 m radius: 0.1 rad/s
+      return { pass: !e.ok && e.records === 0 && r.ok && Math.abs(yawRate - 0.1) < 0.01, detail: `yaw rate ${yawRate.toFixed(4)} rad/s, ${r.accepted} accepted, ${r.rejected} rejected` };
+    } finally { rmSync(empty, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); }
   })());
 
   assert("the CRC covers content, not position (self-check)", (() => {
