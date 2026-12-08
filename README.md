@@ -36,7 +36,8 @@ drivers and no head-unit app.
   sensor.
 - **Simulator results are one seeded run each.** In the closed-loop scene the estimator's health guard
   turns assist off much of the time; with the calibrated sensor set the simulated car leaves the road
-  ([paper §6.1](paper/lrv.md)), and the dual-channel monitor raises a false alarm before its GNSS cut. The AEB scene avoids contact for 15 s but ends with the car still
+  ([paper §6.1](paper/lrv.md)), and the dual-channel monitor raises a false alarm before its GNSS
+  cut. The AEB scene avoids contact for 15 s but ends with the car still
   moving, so it does not show a complete stop.
 - No public-road or physical safety validation of any kind. Korean road law restricts video the
   driver can see while driving ([docs/06](docs/06-safety-legal.md)).

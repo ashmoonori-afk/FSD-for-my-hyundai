@@ -1,8 +1,8 @@
 # 13 — Beating the heading limit: sensors, models, and what the numbers say
 
 E5 ended with a specific complaint: with a 3° heading source the closed loop holds a 2 m offset, and
-with 1.5° it converges to centimetres. This document turns that complaint into a budget, then ranks
-the ways to meet it.
+with 1.5° it converges to centimetres. Both observations later turned out to be filter defects (§1).
+This document turns the complaint into a budget, then ranks the ways to meet it.
 
 ## 1. The budget
 
@@ -23,25 +23,29 @@ heading blindly for 10 s, because vision heading arrives at 16 Hz and GNSS at 1 
 needs is a heading source whose **noise** is small relative to the drift it is correcting, and the
 simulation says where the knee is:
 
-| vision heading σ | gyro bias | closed-loop final cross-track (after the fix) | before the fix |
-|---|---|---|---|
-| 3° | 0.02 rad/s | **0.37 m** | 1.77 m |
-| 1.5° | 0.005 rad/s | 0.19 m | 0.01 m |
-| 0.5° | 0.002 rad/s | 0.24 m | 0.19 m |
+| vision heading σ | gyro bias | final cross-track now | Joseph form only | neither fix |
+|---|---|---|---|---|
+| 3° | 0.02 rad/s | **0.32 m** | 0.37 m | 1.77 m |
+| 1.5° | 0.005 rad/s | **9.85 m** | 0.19 m | 0.01 m |
+| 0.5° | 0.002 rad/s | **25.65 m** | 0.24 m | 0.19 m |
+| 0.2° | 0.001 rad/s | **16.66 m** | 0.24 m | — |
 
-`evidence/sim.txt`, `evidence/heading-sweep.txt`
+`evidence/heading-sweep.txt` (seed 4, closed loop at 10 m/s). "Now" is the filter with the full
+Joseph covariance update and the gyro read as rate plus bias; the two right-hand columns are the
+earlier versions, kept for comparison.
 
-**The 1.5° requirement was an artifact.** The earlier table showed 3° failing at 1.8 m, and this
-document concluded that a ~1.5° heading source was mandatory. The P0 review found that the filter's
-covariance update was missing the `K·R·Kᵀ` term, so `P` shrank faster than the error and the gate
-rejected the corrections that would have fixed the heading. With the Joseph form in place, **3°
-converges to 0.37 m** and the difference between 3° and 0.5° is smaller than the run-to-run spread.
+**Neither earlier conclusion holds.** The first version concluded that a ~1.5° heading source was
+mandatory; the second, after the Joseph-form fix, that every regime converges. Both rested on filter
+defects: a covariance missing `K·R·Kᵀ`, then a gyro bias with the wrong sign. With both corrected, a
+*better* heading source does not make the loop better. The health guard drops assist while the
+position sigma is at or above 1.5 m, and at 1 Hz GNSS that is much of the time; with assist off the
+simulated car coasts with the wheel straight and leaves the bend.
 
-What survives: heading quality still matters (it is the largest single term in cross-track drift),
-but it is not a threshold this system has to clear before anything else works. What dies: the
-sensor-first ordering that the earlier version of this document argued for.
+What survives: heading quality is still the largest single term in cross-track drift. What changes:
+the closed loop is currently limited by when it is allowed to act. The threshold, the GNSS rate and
+the behaviour while assist is off are open decisions.
 
-## 2. Ways to reach 1.5°## 2. Ways to reach 1.5°, ranked by cost per degree (design estimate)
+## 2. Ways to reach 1.5°, ranked by cost per degree (design estimate)
 
 | option | heading accuracy | rate | cost | verdict |
 |---|---|---|---|---|
@@ -171,13 +175,16 @@ failures that matter and the channel that covers each:
 | GNSS denied (tunnel, urban canyon) | lidar map matching + wheel/steering kinematics |
 | camera blinded (sun, rain, dirt) | the other channels continue; vision heading is dropped, not faked |
 
-`tools/sim.mjs` scene 5 shows the freshness rule working: with GNSS lost at 15 s, the monitor flags
-the fault at 18 s (a 2.5 s staleness timeout plus the 0.5 s poll), keeps the second receiver, and
-that channel ends 1.6 m from truth while the failed one is 5 m out.
+`tools/sim.mjs` scene 5 does not yet show the freshness rule working. With GNSS lost at 15 s, the
+monitor alarms at 9.5 s, 5.5 s *before* the loss, on a position or heading disagreement between the
+channels, and keeps channel A, the one that is about to lose its fix. It ends 0.76 m from truth
+against 0.38 m for channel B (`evidence/sim.txt`). That is a false alarm, and the disagreement
+thresholds (3 m, 0.08 rad) need re-deriving from the corrected filter's covariance.
 
 ## 5. The upgrade order this produces
 
-1. **Lane model with a temporal fit** — free, targets 1.5°, and E5 already shows 1.5° is enough.
+1. **Lane model with a temporal fit** — free and targets 1.5°; §1 shows that heading alone does not
+   close the loop until the health guard is revisited.
 2. **Steering-angle calibration** — free, makes the kinematic heading term usable.
 3. **Dual-antenna GNSS** — the only direct heading measurement at retrofit cost.
 4. **Lidar map matching** — the GNSS-denied fallback, and the map it needs is the same one the baked
