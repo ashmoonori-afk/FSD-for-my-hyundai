@@ -110,7 +110,7 @@ pixel wall forces.
 | AGX Orin 64 GB | 77 ms | 104 fps | 158 ms | PASS |
 | Thor T5000 | 41 ms | 195 fps | 117 ms | PASS compute, FAIL thermal at 130 W without a 0.18 °C/W sink |
 
-`evidence/budget-thor.txt`, 640×360 @ 30 fps, 4-frame chunks, NFE 1: AGX Orin 114 ms and Thor
+`evidence/budget-legacy-thor.txt`, 640×360 @ 30 fps, 4-frame chunks, NFE 1: AGX Orin 114 ms and Thor
 92 ms, both PASS.
 
 `evidence/budget-panel-native.txt`, the naive design — generate 1920×1080 @ 30 fps directly:

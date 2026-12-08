@@ -21,7 +21,7 @@ a health record; the supervisor reads them.
 | `log` | all of the above | ring buffer + event log | continuous | — |
 
 Rates are the *base* configuration from `evidence/budget-base.txt`; the Thor configuration raises
-them (`evidence/budget-thor.txt`).
+them (`evidence/budget-legacy-thor.txt`).
 
 ## 2. Time is the first design problem
 
