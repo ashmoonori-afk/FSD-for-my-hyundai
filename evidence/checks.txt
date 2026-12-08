@@ -1,12 +1,12 @@
 # verification log
 
-gated commit: e25815810d65ff9a1684f57edea418a3026d57b4
-gated tree:   2ea92103c930313b9b1f403e6195ace0a324794d
-captured:     2026-12-08T04:12:25Z
+gated commit: 65fd422f0af0d55daaf96bfa63e70fcd593a3a10
+gated tree:   9fbe9b7a5b8bda6ef748715034a0be03b34a113a
+captured:     2026-12-08T04:18:40Z
 
 This file is the only change committed after the gated tree.
-Read-back: git diff --name-only e25815810d65ff9a1684f57edea418a3026d57b4..HEAD is evidence/checks.txt alone, and anonymous
-git ls-remote returns HEAD of main.
+Read-back: git diff --name-only 65fd422f0af0d55daaf96bfa63e70fcd593a3a10..HEAD is evidence/checks.txt alone, git status is clean,
+and anonymous git ls-remote returns HEAD of main.
 
 ## node tools/budget.mjs --config configs/legacy-base.json
 budget: legacy-base
@@ -104,7 +104,7 @@ budget: INVALID_VALUE: config.display.fps must be a positive number, got 0
 EXIT=2
 
 ## node tools/verify.mjs
-claims OK — 37 claims, 15 sources, 77 inline citations, all snapshots present
+claims OK — 37 claims, 15 sources, 85 inline citations, all snapshots present
 exit=0
 
 ## node tools/linkcheck.mjs .
