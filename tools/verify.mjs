@@ -135,4 +135,10 @@ if (problems.length > 0) {
   for (const p of problems) console.error(`  - ${p}`);
   process.exit(1);
 }
-console.log(`claims OK — ${claimRows.length} claims, ${sourceRows.length} sources, ${refsChecked} inline citations, all snapshots present`);
+console.log(`claims OK — ${claimRows.length} claims, ${sourceRows.length} sources, ${stdRows.length} standards, ${refsChecked} inline citations, all snapshots present`);
+console.log(
+  "coverage: every ledger claim has a resolving source; every section that states a measured quantity cites a source,\n" +
+  "          an evidence file, or a design marker; every paragraph in docs/01 and docs/06 does too.\n" +
+  "not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and README. That is a documented limit,\n" +
+  "          not a claim of full coverage — see research/claims.md 'What this gate does not cover'."
+);

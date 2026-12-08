@@ -61,3 +61,20 @@ valid status, or when a claim row has no source.
   allocation, and the estimate itself is a reporter's.
 - Anything `unverified` is excluded from the budget tool's inputs. Where the design needs one of
   those numbers (for example the NFE count), the design carries it as a swept parameter, not a fact.
+
+## What this gate does not cover
+
+`tools/verify.mjs` enforces three things:
+
+1. every row here has a status and a source id that resolves to a file in `snapshots/`;
+2. every section of every document that states a measured quantity carries a source id, an evidence
+   path, or an explicit `(design parameter)` / `(requirement)` marker;
+3. every paragraph of the two fact-heavy documents (`docs/01-research.md`, `docs/06-safety-legal.md`)
+   carries a source id, a claim id, an evidence path, or an explicit marker.
+
+It does **not** footnotes every sentence of design prose in `docs/00`, `02`-`05`, `07` and the README.
+Those documents state what this project will do, and a sentence such as "the supervisor owns five
+states" is a decision, not a claim about the world. A reader who wants to check a number will find it
+in `evidence/` or in a ledger row; a reader who wants to check a design decision will find the
+reasoning in the document. Calling that "every claim cited" would be overstating the gate, so this
+note exists instead.
