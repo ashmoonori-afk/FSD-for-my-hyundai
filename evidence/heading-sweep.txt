@@ -1,5 +1,6 @@
-# heading sweep (tools/sim.mjs runClosedLoop, seed 4, after the Joseph-form fix)
-vision 3 deg, bias 0.02 -> final 0.367 m, max-after-5s 1.001 m
-vision 1.5 deg, bias 0.005 -> final -0.192 m, max-after-5s 1.217 m
-vision 0.5 deg, bias 0.002 -> final -0.244 m, max-after-5s 1.031 m
-vision 0.2 deg, bias 0.001 -> final -0.243 m, max-after-5s 0.957 m
+# heading sweep (tools/sim.mjs runClosedLoop, seed 4, after the Joseph-form and gyro-bias fixes)
+vision 3 deg, bias 0.02 -> final -0.316 m, max-after-5s 1.939 m
+vision 1.5 deg, bias 0.005 -> final 9.848 m, max-after-5s 9.952 m
+vision 0.5 deg, bias 0.002 -> final 25.653 m, max-after-5s 29.264 m
+vision 0.2 deg, bias 0.001 -> final 16.658 m, max-after-5s 20.217 m
+EXIT=0

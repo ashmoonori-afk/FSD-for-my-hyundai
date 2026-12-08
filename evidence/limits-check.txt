@@ -1,2 +1,2 @@
-rows=17 malformed=0 blocked=1
+rows=17 malformed=0 blocked=L15
 EXIT=0

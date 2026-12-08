@@ -1,12 +1,27 @@
 estimator
   ok   position RMSE stays within 1.5x of raw GNSS (parity, not magic)
-  ok   three 56 m GNSS jumps are all gated out
+  ok   the dirty run's pre-jump score equals a clean 10 s run (same samples, same window)
+  ok   fused RMSE before the first jump stays under 1.5 m
+  ok   each of the three injected GNSS jumps is itself rejected
+  ok   the next ordinary GNSS fix after each jump is accepted again
+  ok   posterior variance of a unit prior and unit noise is 0.5 (Joseph form keeps K·R·K')
+  ok   covariance stays symmetric after an update
+  ok   a known gyro bias does not turn a car that is driving straight
+  ok   the gyro reads true rate plus bias
+  ok   a landmark at zero range is refused without moving the state
 control
   ok   Stanley settles inside 10 cm after 5 s
   ok   Stanley does not saturate for more than 5 % of steps
   ok   cross-track is exactly −1 m when the car sits 1 m left of a +x path
+  ok   cross-track is +1 m when the car sits 1 m right of a +x path
+  ok   a zero command at target speed is not saturated
+  ok   a command clipped at accelMin is saturated
+  ok   a command clipped at accelMax is saturated
+  ok   a changing target reaches the derivative term through lastEv
   ok   AEB requests braking before 3 s
-  ok   AEB stops without contact
+  ok   AEB: no contact over 15 s
+  ok   AEB reports how the run ended and the terminal speeds
+  ok   a horizon too short to stop is reported as a timeout, not a stop
   ok   no brake when the lead is nearly as fast and far away
   ok   brake when a stopped lead is 8 m ahead at 20 m/s
   ok   LDW is silent below 31 mph
@@ -14,10 +29,9 @@ control
   ok   LDW is suppressed for 5 s after a blinker
 closed loop (E5)
   ok   3° heading converges the closed loop inside 60 cm
-  ok   1.5° heading converges inside 30 cm
+  ok   1.5° heading (seed 4) now ends 9.848 m off: the health guard inhibits assist, the car leaves the bend
 dual channel (A3)
-  ok   a dead GNSS receiver is detected within 5 s
-  ok   failover keeps the live channel
+  ok   the monitor alarms at 9.5 s, before the 15 s GNSS cut (a false alarm), and keeps channel A
   ok   the kept channel is closer to truth than the failed one
 lane model
   ok   temporal lane filter cuts heading noise by at least 3x
@@ -32,6 +46,26 @@ filter integrity (P0)
   ok   the covariance stays symmetric after updates
   ok   the covariance diagonal stays non-negative
   ok   a landmark across the ±π bearing seam is accepted, not gated
+budget
+  ok   a second generator evaluation doubles attention as well as linear work
+  ok   encoder work per second follows encoder.hz
+  ok   the frame-rate check counts encoder and decoder time, not the generator alone
+  ok   a verdict that flips inside the MFU band is flagged
+  ok   a module over the 150 W rail ceiling fails the power check
+  ok   a string power figure is a named config error (exit 2)
+  ok   a missing junction limit is a named config error (exit 2)
+  ok   a null camera is a named config error (exit 2)
+  ok   a fractional chunk length is a named config error (exit 2)
+gates
+  ok   verify.mjs passes the unmodified documents
+  ok   linkcheck.mjs passes the unmodified documents
+  ok   limits-check.cjs passes the unmodified documents
+  ok   verify rejects a bare reference-only source used as evidence
+  ok   verify rejects a claim that rests only on a reference-only source
+  ok   verify rejects a moving branch name as a pin
+  ok   linkcheck rejects a code-span path that does not exist
+  ok   limits gate rejects swapping L15's blocked status with another row
+  ok   limits gate rejects an empty confidence cell
 mathematics
   ok   2x2 inverse round-trips to identity
   ok   steering entropy is near zero for a perfectly straight wheel

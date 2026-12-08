@@ -3,29 +3,32 @@ budget: legacy-base
   cameras 2: rear 1280x720@30, front 1920x1080@30
 
 derivation (all of it arithmetic on this config; nothing borrowed)
-  tokens/chunk T = 4608
+  tokens/chunk T = 4608 (patch 16)
   generator  linear 2·P·T·NFE  = 0.885 TFLOP
-             attention 4·L·d·T² = 0.391 TFLOP
-  encoder    2·P·T (all cams) = 0.317 TFLOP
+             attention 4·L·d·T²·NFE = 0.783 TFLOP
+  encoder    2·P·T at 15 Hz (all cams) = 0.198 TFLOP
   decoder    2·P·latent cells = 0.18 TFLOP
-  total                        = 1.773 TFLOP per chunk
+  total                        = 2.045 TFLOP per chunk
   weights 238.6 MB + activations 7.1 MB per chunk
   MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
   peak convention sparse-int8 for every candidate
   contract chunk age (per-frame conditioning): 291.7 ms
+  fps = sustained rate with encoder, generator and decoder run back to back on one module; gen fps = generator alone
+  bw = GB/s needed at 24 fps / usable GB/s; rail W = module + peripherals after DC-DC loss / rail ceiling
 
-hardware     chunk  kfps  pipeline  bw GB/s   mem GB   theta      verdict
------------  -----  ----  --------  --------  -------  ---------  ------------
-orin-nx-16   85 ms  94    192 ms    2.9/102   0.6/16   0.81/0.35  PASS
-agx-orin-64  31 ms  259   114 ms    7.9/205   0.6/64   0.38/0.35  PASS
-thor-t5000*  17 ms  486   94 ms     14.9/273  0.6/128  0.18/0.35  FAIL thermal
+hardware     chunk   fps  gen fps  pipeline  bw GB/s  mem GB   theta      rail W   verdict
+-----------  ------  ---  -------  --------  -------  -------  ---------  -------  ---------------------------------
+orin-nx-16   111 ms  59   72       208 ms    0.7/61   0.6/16   0.81/0.35  42/150   PASS (flips in MFU band: latency)
+agx-orin-64  40 ms   161  198      121 ms    0.7/123  0.6/64   0.38/0.35  82/150   PASS
+thor-t5000*  22 ms   303  372      98 ms     0.7/164  0.6/128  0.18/0.35  161/150  FAIL thermal,power
 
 sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict
-  orin-nx-16: 170 ms / 43 ms per chunk  →  47-188 fps
-  agx-orin-64: 62 ms / 16 ms per chunk  →  129-517 fps
-  thor-t5000: 33 ms / 8 ms per chunk  →  243-972 fps
+  orin-nx-16: 222 ms / 56 ms per chunk  →  29-117 fps, pipeline 347-140 ms
+  agx-orin-64: 81 ms / 20 ms per chunk  →  81-323 fps, pipeline 171-96 ms
+  thor-t5000: 43 ms / 11 ms per chunk  →  152-607 fps, pipeline 124-85 ms
 
 power: worst case 142 W at the load, 161.4 W on the 12 V rail; 4.2 h parked on an 840 Wh battery; 1478.4 h on standby
 * derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.
-verdict: 1 of 3 candidates fail; see the failing column per row
+verdict: 1 of 3 candidates fail; see the failing column per row; 1 verdict(s) flip inside the MFU band
+A hardware FAIL is a model result, not a CLI error: the exit code stays 0. A malformed config exits 2.
 EXIT=0
