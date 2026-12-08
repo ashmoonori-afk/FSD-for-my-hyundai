@@ -1,7 +1,7 @@
 # verification log
 
-gated commit: 348bf422dde46f3cbec4ba515b344db26a772e41
-gated tree:   c26cd9335769f5eeda65f4f6a1cfe6e54cdcd306
+gated commit: 676cea45e056315fdc39c399cb03880888ff3dc8
+gated tree:   4ea735e62b66106c50b190dcf1131b0b69893d66
 
 This file is the only change committed after the gated tree.
 
@@ -23,6 +23,10 @@ scene 4 — E5 closed loop: EKF -> Stanley, 10 m/s
   max cross-track after 5 s 2.943 m, final 1.95 m
   assist active 97.5 % of steps, inhibited 2.5 %, final sigma 0.692 m
   calibrated sensors (0.005 rad/s, 1.5°): max after 5 s 1.818 m, final 0.01 m
+
+scene 5 — A3 dual channel, GNSS lost at 15 s
+  detected 18 s (lag 3 s), kept channel B, max separation 3.14 m
+  final error A 4.97 m, B 1.6 m, assist inhibited on 24 monitor ticks
 EXIT=0
 
 ## node tools/test.mjs
@@ -40,12 +44,39 @@ control
   ok   LDW is silent below 31 mph
   ok   LDW fires beyond the margin above 31 mph
   ok   LDW is suppressed for 5 s after a blinker
+closed loop (E5)
+  ok   1.5° heading converges the closed loop inside 20 cm
+  ok   3° heading does not converge (the documented limit, not a bug)
+dual channel (A3)
+  ok   a dead GNSS receiver is detected within 5 s
+  ok   failover keeps the live channel
+  ok   the kept channel is closer to truth than the failed one
 mathematics
   ok   2x2 inverse round-trips to identity
   ok   steering entropy is near zero for a perfectly straight wheel
 
 all tests passed
 EXIT=0
+
+## heading sweep
+# heading sweep (tools/sim.mjs runClosedLoop, seed 4)
+vision 3 deg, bias 0.02 -> final 1.77 m, max-after-5s 2.467 m
+vision 1.5 deg, bias 0.005 -> final -0.012 m, max-after-5s 1.193 m
+vision 0.5 deg, bias 0.002 -> final -0.186 m, max-after-5s 1.176 m
+vision 0.2 deg, bias 0.001 -> final -0.223 m, max-after-5s 1.187 m
+
+## node tools/verify.mjs
+claims OK — 31 claims, 15 sources, 9 standards, 111 inline citations, all snapshots present
+coverage: every ledger claim resolves to a source and a snapshot; every standard and open-source id resolves;
+          every section that states a measured quantity cites arithmetic evidence or a design marker;
+          every block in docs/01 and docs/06 does too, on its own or through a cited heading.
+enforced: the reference book (S9-S15) may not be cited in any document as evidence for the design.
+not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and README — see claims.md.
+exit=0
+
+## node tools/linkcheck.mjs .
+links OK — 30 relative links across 21 markdown files
+exit=0
 
 ## node tools/budget.mjs --config configs/analysis-2k-coarse.json
 budget: analysis-2k-coarse
@@ -79,53 +110,3 @@ power: worst case 142 W at the load, 161.4 W on the 12 V rail; 4.2 h parked on a
 * derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.
 verdict: 2 of 3 candidates fail; see the failing column per row
 EXIT=0
-
-## node tools/budget.mjs --config configs/legacy-base.json
-budget: legacy-base
-  generated layer 512x288 @ 24 fps, chunk 8 frames, NFE 2, model 48M / d384 / L12
-  cameras 2: rear 1280x720@30, front 1920x1080@30
-
-derivation (all of it arithmetic on this config; nothing borrowed)
-  tokens/chunk T = 4608
-  generator  linear 2·P·T·NFE  = 0.885 TFLOP
-             attention 4·L·d·T² = 0.391 TFLOP
-  encoder    2·P·T (all cams) = 0.317 TFLOP
-  decoder    2·P·latent cells = 0.18 TFLOP
-  total                        = 1.773 TFLOP per chunk
-  weights 238.6 MB + activations 7.1 MB per chunk
-  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
-  peak convention sparse-int8 for every candidate
-  contract chunk age (per-frame conditioning): 291.7 ms
-
-hardware     chunk  kfps  pipeline  bw GB/s   mem GB   theta      verdict
------------  -----  ----  --------  --------  -------  ---------  ------------
-orin-nx-16   85 ms  94    192 ms    2.9/102   0.6/16   0.81/0.35  PASS
-agx-orin-64  31 ms  259   114 ms    7.9/205   0.6/64   0.38/0.35  PASS
-thor-t5000*  17 ms  486   94 ms     14.9/273  0.6/128  0.18/0.35  FAIL thermal
-
-sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict
-  orin-nx-16: 170 ms / 43 ms per chunk  →  47-188 fps
-  agx-orin-64: 62 ms / 16 ms per chunk  →  129-517 fps
-  thor-t5000: 33 ms / 8 ms per chunk  →  243-972 fps
-
-power: worst case 142 W at the load, 161.4 W on the 12 V rail; 4.2 h parked on an 840 Wh battery; 1478.4 h on standby
-* derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.
-verdict: 1 of 3 candidates fail; see the failing column per row
-EXIT=0
-
-## node tools/verify.mjs
-claims OK — 28 claims, 15 sources, 9 standards, 107 inline citations, all snapshots present
-coverage: every ledger claim resolves to a source and a snapshot; every standard and open-source id resolves;
-          every section that states a measured quantity cites arithmetic evidence or a design marker;
-          every block in docs/01 and docs/06 does too, on its own or through a cited heading.
-enforced: the reference book (S9-S15) may not be cited in any document as evidence for the design.
-not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and README — see claims.md.
-exit=0
-
-## node tools/linkcheck.mjs .
-links OK — 29 relative links across 20 markdown files
-exit=0
-
-## node tools/limits-check.cjs
-rows=17 malformed=0 blocked=1
-exit=0
