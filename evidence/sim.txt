@@ -1,7 +1,8 @@
 scene 1 — estimator: truth on the road, noisy sensors
-  clean run: GNSS-only RMSE 2.193 m -> fused 1.159 m (1.89x)
-  with 3 x 56 m GNSS jumps: 3 injected, 54 updates rejected, fused RMSE on the clean stretch 0.818 m
-  calibrated IMU (0.005 rad/s) + 1.5° heading: fused RMSE 1.013 m (2.16x GNSS), 54 rejected
+  clean run (40 s scored): GNSS-only RMSE 2.193 m -> fused 1.085 m (2.02x), 51 updates rejected with no jump injected
+  with 3 x 56 m GNSS jumps: each jump rejected [true, true, true], next fix accepted [true, true, true]
+  before the first jump (10 s scored): GNSS-only RMSE 2.31 m -> fused 1.528 m
+  calibrated IMU (0.005 rad/s) + 1.5° heading: fused RMSE 0.937 m (2.34x GNSS), 54 rejected
 
 scene 2 — tracking: Stanley on the true pose, tyre-limited plant
   start 2 m off the path
@@ -10,8 +11,9 @@ scene 2 — tracking: Stanley on the true pose, tyre-limited plant
 
 scene 3 — AEB: 20 m/s toward a lead at 12 m/s, 45 m gap, lead brakes at 3 m/s² after 2 s
   brake request at 0.18 s, minimum gap 1.4 m, collisions 0
+  run ended by timeout at 15 s: ego 0.02946 m/s, lead 0 m/s
 
-scene 4 — E5 closed loop: EKF -> Stanley, 10 m/s
+scene 4 — closed loop: EKF -> Stanley, 10 m/s (assist off while position sigma >= 1.5 m)
   max cross-track after 5 s 1.307 m, final 0.298 m
   assist active 92.5 % of steps, inhibited 7.5 %, final sigma 0.854 m
   calibrated sensors (0.005 rad/s, 1.5°): max after 5 s 1.387 m, final -0.323 m
