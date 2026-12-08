@@ -1,0 +1,19 @@
+# self-improvement loop evidence (docs/15)
+
+## run
+loop — 12 candidates over 2 rounds, corpus a374b4198207
+stop: no-test-improvement after 1 accepted round(s)
+proposal: {"laneCap":0.4,"laneRefLat":0.3,"laneRefPsi":0.035,"ttcWarn":2.5,"ttcBrake":1.6}
+exit=0
+
+## verify its own ledger
+ledger OK — reproduced no-test-improvement, config f407572488e1
+exit=0
+
+## decision trail
+round 1 accept accepted-on-test train 0.717 test 0.752 base 1.017
+round 2 reject no-test-improvement train 0.717 test 0.752 base 0.752
+
+## tampered ledger
+ledger: a round decision changed
+exit=1

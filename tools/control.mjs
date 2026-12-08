@@ -199,7 +199,7 @@ export function lanePursuit(e, v, sigmaLat, sigmaPsi, params = DEFAULT_PARAMS) {
   const rms = Math.hypot(sigmaLat / refLat, sigmaPsi / refPsi) / Math.SQRT2;
   // Cap the authority below 1: full-authority pursuit oscillates against a 0.15 s actuator in this
   // plant, and a controller that is stable only on a perfect estimate is not a controller.
-  const authority = Math.min(0.7, 1 / (1 + rms * rms));
+  const authority = Math.min(params.laneCap ?? 0.7, 1 / (1 + rms * rms));
   const ld = Math.max(12, 2.0 * v) * (1 + rms);
   const alpha = Math.atan2(e, ld);
   const kappa = (2 * Math.sin(alpha)) / ld;

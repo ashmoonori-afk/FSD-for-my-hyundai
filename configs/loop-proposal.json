@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "generated_by": "tools/loop.mjs",
+  "params": {
+    "laneCap": 0.4,
+    "laneRefLat": 0.3,
+    "laneRefPsi": 0.035,
+    "ttcWarn": 2.5,
+    "ttcBrake": 1.6
+  },
+  "tuned": [
+    "laneCap",
+    "laneRefLat",
+    "laneRefPsi",
+    "ttcWarn",
+    "ttcBrake"
+  ]
+}

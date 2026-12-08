@@ -214,7 +214,8 @@ export function runTracking({ vTarget = 15, seconds = 35, dt = 0.02, offset = 2.
   };
 }
 
-export function runAeb({ seed = 11, vEgo = 20, vLead = 12, gap = 45, leadBrakeAt = 2, dt = 0.02, seconds = 15 } = {}) {
+export function runAeb({ seed = 11, vEgo = 20, vLead = 12, gap = 45, leadBrakeAt = 2, dt = 0.02, seconds = 15, params = null } = {}) {
+  const PP = params ? { ...P, ...params } : P;
   const r = rng(seed);
   let ego = vEgo, lead = vLead, range = gap;
   let brakeAt = null, minGap = Infinity, collisions = 0, reason = "timeout", elapsed = 0;
@@ -229,7 +230,7 @@ export function runAeb({ seed = 11, vEgo = 20, vLead = 12, gap = 45, leadBrakeAt
     if (range <= 0.05) collisions += 1;
 
     const zRange = Math.max(0.1, range + gauss(r) * 0.3);
-    const decision = aeb(zRange, ego, Math.max(0, lead + gauss(r) * 0.2), P);
+    const decision = aeb(zRange, ego, Math.max(0, lead + gauss(r) * 0.2), PP);
     if (decision.state === "brake" && brakeAt === null) brakeAt = t;
     const a = decision.state === "brake" ? decision.aCmd : 0;
     ego = Math.max(0, ego + a * dt);
@@ -470,7 +471,8 @@ export function runLaneFilter({ seed = 12, v = 12, seconds = 40, dt = 0.02 } = {
  * Two noise regimes (daylight and degraded) and two controllers: a fixed-gain pursuit and the
  * covariance-scheduled one. Measures cross-track RMS after 5 s, steering chatter, and saturation.
  */
-export function runE6({ seed = 21, v = 12, seconds = 40, dt = 0.02, offset = 1.0, sigmaLat = 0.04, sigmaPsiDeg = 3, scheduled = true, delayMs = 0 } = {}) {
+export function runE6({ seed = 21, v = 12, seconds = 40, dt = 0.02, offset = 1.0, sigmaLat = 0.04, sigmaPsiDeg = 3, scheduled = true, delayMs = 0, params = null } = {}) {
+  const PP = params ? { ...P, ...params } : P;
   const r = rng(seed);
   const path = roadPath();
   let truth = { x: 0, y: offset, yaw: 0, v };
@@ -500,13 +502,13 @@ export function runE6({ seed = 21, v = 12, seconds = 40, dt = 0.02, offset = 1.0
     const m = delayMs > 0 ? { sigma: tracker.measurement.sigma } : tracker.measurement;
     let delta;
     if (scheduled) {
-      const out = lanePursuit(eMeas, truth.v, sigmaLat, m.sigma, P);
-      delta = out.delta + Math.atan(P.wheelbase * sample.curvature);
+      const out = lanePursuit(eMeas, truth.v, sigmaLat, m.sigma, PP);
+      delta = out.delta + Math.atan(PP.wheelbase * sample.curvature);
     } else {
       const ld = Math.max(8, 1.2 * truth.v);
-      delta = Math.atan(P.wheelbase * ((2 * Math.sin(Math.atan2(eMeas, ld))) / ld)) + Math.atan(P.wheelbase * sample.curvature);
+      delta = Math.atan(PP.wheelbase * ((2 * Math.sin(Math.atan2(eMeas, ld))) / ld)) + Math.atan(PP.wheelbase * sample.curvature);
     }
-    const cap = Math.min(P.maxSteerRad, Math.abs(Math.atan((P.aLatMax * P.wheelbase) / Math.max(truth.v * truth.v, 1e-3))));
+    const cap = Math.min(PP.maxSteerRad, Math.abs(Math.atan((PP.aLatMax * PP.wheelbase) / Math.max(truth.v * truth.v, 1e-3))));
     if (Math.abs(delta) > cap) sat += 1;
     delta = Math.max(-cap, Math.min(cap, delta));
 

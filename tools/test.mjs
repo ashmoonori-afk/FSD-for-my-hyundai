@@ -11,6 +11,7 @@ import { stanley, aeb, ldw, longitudinal, steeringEntropy, DEFAULT_PARAMS, pathS
 import { runEstimator, runTracking, runAeb, roadPath, runClosedLoop, runDualChannel, runLaneFilter, runE6 } from "./sim.mjs";
 import { loadConfig, workOf, evaluate } from "./budget.mjs";
 import { runLoggerTests } from "./test-logger.mjs";
+import { runLoopTests } from "./test-loop.mjs";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -223,6 +224,9 @@ check("the same delay is worse for the fixed gain", d85f.crossTrackRmsAfter15sM 
 
 console.log("logger (docs/14)");
 runLoggerTests((name, res) => check(name, res.pass, res.detail));
+
+console.log("self-improvement loop (docs/15)");
+runLoopTests((name, res) => check(name, res.pass, res.detail));
 
 console.log("mathematics");
 const A = [[4, 7], [2, 6]];

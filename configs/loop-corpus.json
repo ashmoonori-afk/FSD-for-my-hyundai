@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "description": "Scenes the self-improvement loop may tune on (train) and is judged by (test). The split is data, not a flag: changing it changes the corpus hash and invalidates every ledger.",
+  "metrics": [
+    { "id": "crossTrackRms", "unit": "m", "direction": "min", "note": "mean over the e6 scenes, measured after the transient" },
+    { "id": "maxCrossTrack", "unit": "m", "direction": "min", "note": "the gate uses this per scene, not the mean" },
+    { "id": "minGap", "unit": "m", "direction": "max", "note": "worst-case stopping gap across the aeb scenes" },
+    { "id": "collisions", "count": true, "direction": "min", "note": "any collision rejects the candidate outright" }
+  ],
+  "gate": { "maxCrossTrack": 2.0, "collisions": 0 },
+  "rounds": 2,
+  "scenes": [
+    { "id": "e6-day-12", "kind": "e6", "split": "train", "args": { "sigmaLat": 0.04, "sigmaPsiDeg": 3, "delayMs": 31, "seed": 21 } },
+    { "id": "e6-dusk-10", "kind": "e6", "split": "train", "args": { "sigmaLat": 0.25, "sigmaPsiDeg": 8, "delayMs": 85, "seed": 22 } },
+    { "id": "e6-day-15", "kind": "e6", "split": "test", "args": { "sigmaLat": 0.04, "sigmaPsiDeg": 3, "delayMs": 31, "seed": 23 } },
+    { "id": "aeb-20", "kind": "aeb", "split": "train", "args": { "vEgo": 20, "vLead": 12, "gap": 45, "seed": 11 } },
+    { "id": "aeb-25", "kind": "aeb", "split": "test", "args": { "vEgo": 25, "vLead": 15, "gap": 55, "seed": 12 } }
+  ],
+  "space": {
+    "laneCap": [0.4, 0.55, 0.7],
+    "laneRefLat": [0.3, 0.5],
+    "laneRefPsi": [0.035],
+    "ttcWarn": [2.5],
+    "ttcBrake": [1.6]
+  }
+}
