@@ -59,9 +59,12 @@ Three numbers that people mix up, and should not:
 | encoder rate | 18 Hz (56 ms) | the condition clock, not the render clock |
 | glass-to-glass latency | undisclosed; testers report about 1 s | not derivable from 8/36 |
 
-The 8-frame chunk carries a structural delay on its own: if every frame in the chunk needs camera
-features from that instant, the first frame cannot be finished before the last frame's input
-arrives — about 7/36 s ≈ 194 ms of buffering before any compute (S10). On top of that sit exposure,
+The book raises buffering as a *possible* contributor to the reported ~1 s but does not establish a
+per-frame contract (S10, "일부일 수 있습니다"). Under the contract this project adopts — each generated
+frame is conditioned on the features at its own display time — a chunk cannot finish before its last
+frame's input arrives, so a first frame is at least (N−1)/fps old when it appears (194 ms for 8
+frames at 36 fps). **That is this design's assumption, not a Tesla disclosure**, and the budget tool
+prints it as `chunkAgeMs` so it can be argued with rather than inherited. On top of that sit exposure,
 transport, compute and scan-out.
 
 ## 3. Why it can run in a car at all

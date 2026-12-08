@@ -26,6 +26,8 @@ a car that was never wired for it*.
 
 ## What is in here
 
+The figures below are reproduced from `evidence/budget-*.txt`; every other number in this repository carries a source id.
+
 - **Research** (`docs/01-research.md`, `research/`): the disclosed pipeline — a shared UVE feature
   trunk, a ~3B action head, a forked ~1B conditional MeanFlow display generator, 18 Hz features,
   8-frame chunks at 36 fps, half a TRIP engine — with every claim tagged `public`, `inferred` or
@@ -52,6 +54,8 @@ node tools/linkcheck.mjs .                                  # relative link gate
 No dependencies. Node 22 or newer.
 
 ## The short version of the result
+
+Source: `evidence/budget-legacy-base.txt`, `evidence/budget-legacy-thor.txt`, `evidence/budget-panel-native.txt`.
 
 | generated layer | module | chunk | pipeline | verdict |
 |---|---|---|---|---|

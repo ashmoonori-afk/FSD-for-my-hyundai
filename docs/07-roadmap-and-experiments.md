@@ -26,6 +26,8 @@ decides it and the artifact it leaves behind.
 
 ## What would falsify this design
 
+The multipliers and time limits here are design parameters: they are the points at which the design stops being worth its cost.
+
 Written down before the experiments so the result cannot be rationalised afterwards:
 
 - **F1** If E1 lands more than 2× outside the band in the slow direction, the 60 W class is out and

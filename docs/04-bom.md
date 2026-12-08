@@ -14,19 +14,23 @@ verify the part before it goes in the car.
 | NVMe SSD | A | ≥ 1 TB, ≥ 1 DWPD endurance, 0-70 °C rated | any reputable OEM | write the 10-minute ring buffer continuously for 24 h |
 | active cooler | A | ≥ 60 W dissipation at ≤ 0.35 °C/W, dust-filtered | 92 mm blower + duct | measure junction temperature at max ambient |
 
-Do not select on peak TOPS alone: `evidence/budget-base.txt` shows Orin NX passing the frame-rate
+Do not select on peak TOPS alone: `evidence/budget-legacy-base.txt` shows Orin NX passing the frame-rate
 check and failing the latency check at the same resolution. Pick on the pipeline column.
 
 ## Sensing and vehicle taps (read-only)
 
+Every number in this section is a requirement (a minimum or a limit to test against), not a measurement.
+
 | item | class | requirement | candidates | verify |
 |---|---|---|---|---|
 | camera capture | B | 4× CVBS (NTSC/PAL) with per-frame hardware timestamps, or 2× USB3 UVC | 4-channel decoder bridge; UVC capture | drive 10 km and compare frame timestamps against GPS PPS drift |
-| GPS + PPS | A | 1PPS output, ≥ 5 Hz fix, cold start < 35 s | u-blox NEO-M9N class module | clock error < 1 ms after 60 s lock |
+| GPS + PPS | C | optional; 1PPS output, ≥ 5 Hz fix, cold start < 35 s | u-blox NEO-M9N class module | clock error < 1 ms after 60 s lock; without it, record the fallback mode and its drift |
 | CAN interface | A | ISO 15765-4, **transmit path not populated** | MCP2515 + transceiver with TX pin lifted; or a read-only OBD dongle | bus-off test: inject a malformed write and confirm nothing leaves the box |
 | camera harness | A | shielded coax, OEM connector pigtails, no cutting of factory loom | vehicle-specific | continuity and shield-to-ground test |
 
 ## Power
+
+Requirements, not measurements; the acceptance test below is where the measurements happen.
 
 | item | class | requirement | verify |
 |---|---|---|---|
@@ -46,6 +50,8 @@ check and failing the latency check at the same resolution. Pick on the pipeline
 
 ## Enclosure and installation
 
+Requirements, not measurements.
+
 | item | class | requirement |
 |---|---|---|
 | enclosure | A | IP54, aluminium or steel, serviceable lid, cable glands |
@@ -61,6 +67,8 @@ check and failing the latency check at the same resolution. Pick on the pipeline
 - No cellular router unless map/tile prefetch is implemented; the network is never a control path.
 
 ## Acceptance test before the first drive
+
+Each step is a requirement with its own pass condition.
 
 1. `node tools/budget.mjs --config configs/legacy-base.json` with the real module numbers.
 2. 30-minute thermal soak at the module's configured power in a 45 °C enclosure.

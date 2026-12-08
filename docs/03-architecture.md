@@ -12,6 +12,8 @@ The tool therefore prints an efficiency band and the design is written to the pe
 
 ## 1. Block diagram
 
+Every rate and budget shown below is either a design parameter or a value printed by `evidence/budget-legacy-base.txt`.
+
 ![Architecture](../diagrams/architecture.svg)
 
 ```
@@ -55,10 +57,10 @@ The tool therefore prints an efficiency band and the design is written to the pe
 
 ## 2. Interfaces
 
-| interface | physical | protocol | rate | contract |
+| interface | physical | protocol | rate (design parameter unless noted) | contract |
 |---|---|---|---|---|
 | camera in | CVBS ×4 or USB3 UVC ×2 | NTSC/PAL or UVC | 30 fps | each frame carries a capture timestamp taken in the capture driver, not at the consumer |
-| time | GPS module with PPS | UART + 1PPS | 1 Hz discipline | monotonic clock error < 1 ms after 60 s lock; every frame tagged `t_capture` |
+| time | GPS module with PPS (**optional**) | UART + 1PPS | 1 Hz discipline | with GPS: monotonic clock error < 1 ms after 60 s lock. Without it: OBD wheel speed + visual odometry only, clock error grows at the crystal's drift (~50 ppm, about 3 s/day) and every frame carries that uncertainty |
 | vehicle | OBD-II port | ISO 15765-4 CAN 500 kbps | 10-20 Hz | **read-only**: transceiver with TX disabled; whitelist of PIDs only |
 | display | HDMI 2.0 or MIPI-DSI | — | 60 Hz panel, 24-30 Hz content | compositor always outputs a frame; stale frames are marked, never blanked silently |
 | power | 12 V B+ and ACC | — | — | 15 A blade fuse, reverse-polarity MOSFET, load-dump clamp, low-voltage cut at 11.8 V |
@@ -68,12 +70,17 @@ The tool therefore prints an efficiency band and the design is written to the pe
 The CAN interface deserves its own rule: the transceiver is populated without its transmit path,
 so a software bug cannot put a frame on the bus. This is a hardware guarantee, not a policy.
 
+The GPS receiver is the only added sensor, and it is optional. Without it the time base falls back
+to the CPU's monotonic clock plus OBD wheel speed, which is enough for single-camera rendering and
+not enough for multi-camera triangulation. The design says which mode it is in on the supervisor
+line, so a degraded time base is never mistaken for a good one.
+
 ## 3. Latency budget
 
 ![Latency and information age](../diagrams/latency.svg)
 
 Measured-model output for the base configuration (512×288 generated layer, 8-frame chunks,
-NFE 2, AGX Orin 64 GB), from `evidence/budget-base.txt`:
+NFE 2, AGX Orin 64 GB), from `evidence/budget-legacy-base.txt`:
 
 | stage | ms | note |
 |---|---|---|
@@ -86,15 +93,16 @@ NFE 2, AGX Orin 64 GB), from `evidence/budget-base.txt`:
 | decoder (TAESD) | 5.8 | |
 | overlay composite | 4.0 | analytic, depth-tested |
 | scan-out + panel | 20.0 | |
-| **total** | **157.5** | target < 250 ms — PASS |
+| **total** | **157.6** | target < 250 ms — PASS. The tool prints 157.5 from unrounded stage values; the table sums the displayed numbers. |
 
 Two numbers, not one:
 
 - **Pipeline latency 157 ms** — the time from the newest camera frame used to the photons for the
   newest frame of the chunk.
-- **Information age ~300 ms mean, ~450 ms worst** — because a frame sits in a chunk until the chunk
-  is played. The inherent chunk age is `(chunk_frames − 1) / fps` = 292 ms at 24 fps, and the model
-  prints it. This is the number that matters when a driver taps the screen.
+- **Information age ~300 ms mean, ~450 ms worst** — because with per-frame conditioning a frame
+  waits in a chunk until the chunk is played. That contract is an assumption of this design, not a
+  Tesla disclosure (`01-research.md` §2); the tool prints the resulting `chunkAgeMs` = `(chunk_frames − 1) / fps`
+  = 292 ms at 24 fps. This is the number that matters when a driver taps the screen.
 
 For comparison, hands-on reviews of Tesla's own implementation report about one second (C21). The
 retrofit wins on latency by rendering a *smaller, less complete* picture — that is the trade the
@@ -102,7 +110,13 @@ pixel wall forces.
 
 ## 4. Compute budget and the pixel wall
 
-`evidence/budget-base.txt`, generated layer 512×288 @ 24 fps, 8-frame chunks, NFE 2:
+**Peak convention.** NVIDIA publishes "AI TOPS" with sparsity. The model therefore never compares two
+absolute peaks: each candidate is scored as a ratio to the anchor's peak, so a dense-equivalent run
+halves every peak and returns exactly the same verdict. That property is checked in
+`evidence/budget-dense.txt` rather than asserted. A candidate whose vendor publishes no INT8 figure
+(Thor) is marked `*` in the table and carries its derivation in the config note.
+
+`evidence/budget-legacy-base.txt`, generated layer 512×288 @ 24 fps, 8-frame chunks, NFE 2:
 
 | hardware | chunk | capacity | pipeline | verdict |
 |---|---|---|---|---|
@@ -144,12 +158,15 @@ Why this is the right trade: the generator's failure modes (drift, invented text
 static world, and the baked layer is exactly the static world. The generated layer only has to be
 right about things that move, which is where the camera features are strongest.
 
-Cost accounting: layer 1 is ~0.5-2 ms per frame on the module's GPU at 720p (fill-rate bound, to be
-measured on the target); layer 2 is the 77 ms chunk above; layer 3 is under 2 ms.
+Cost accounting (design estimate, measured in E5): layer 1 is ~0.5-2 ms per frame on the module's
+GPU at 720p (fill-rate bound); layer 2 is the 77 ms chunk from `evidence/budget-legacy-base.txt`; layer 3 is
+under 2 ms.
 
 ## 6. Degradation ladder
 
-The supervisor owns five states and moves between them on named triggers, never on a hunch:
+The supervisor owns five states and moves between them on named triggers, never on a hunch. The
+220 ms and 30 % thresholds are design parameters chosen to sit below the 250 ms budget and above the
+frame where a quarter of the picture is invented.
 
 | state | what is shown | enters when |
 |---|---|---|
@@ -180,7 +197,7 @@ The module is a sealed box in the boot, near the factory amplifier, with:
 
 - 12 V feed through a 15 A fuse and an ignition-sense relay
 - a ducted 92 mm blower pulling cabin air, exhausted to the boot
-- the panel on HDMI 2.0, dash-mounted only for a passenger or parked use (`06-safety-legal.md`)
+- the panel on HDMI 2.0, dash-mounted only for a passenger or parked use (`06-safety-legal.md`) [R1]
 - a service USB-C port behind a trim panel, never exposed while driving
 
 Weight budget: module ~1.2 kg, heatsink 0.8 kg, wiring 0.5 kg, panel 0.6 kg — under 5 kg, which

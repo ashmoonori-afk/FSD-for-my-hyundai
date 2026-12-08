@@ -10,9 +10,12 @@ This repository is a **design**, not a product and not a build log. It answers o
 
 Allowed, because it does not change how the car drives:
 
-- a compute module, its storage, its power conversion and cooling;
+- a compute module, its storage, its power conversion, its cooling and the thermal probes inside
+  that enclosure (they measure the computer, not the car);
 - a display and its mount;
-- **read-only** taps: the camera feeds the car already has, the OBD-II port, GPS;
+- **read-only** taps: the camera feeds the car already has, the OBD-II port, and (optionally) a GPS
+  receiver for a time base. GPS is the one part that is a new sensor rather than a new computer; the
+  design keeps it optional and names its fallback, so the compute-only claim does not depend on it.
 - software.
 
 Not allowed, and the reason the design stops where it stops:

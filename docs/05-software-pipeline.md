@@ -20,12 +20,12 @@ a health record; the supervisor reads them.
 | `supervise` | health records | ladder state | 5 Hz | < 1 ms |
 | `log` | all of the above | ring buffer + event log | continuous | — |
 
-Rates are the *base* configuration from `evidence/budget-base.txt`; the Thor configuration raises
-them (`evidence/budget-legacy-thor.txt`).
+Rates marked "budget" are the *base* configuration from `evidence/budget-legacy-base.txt`; the Thor
+configuration raises them (`evidence/budget-legacy-thor.txt`). Every other rate is a design parameter.
 
 ## 2. Time is the first design problem
 
-Nothing downstream is trustworthy if the timestamps are guesses. The rules:
+Nothing downstream is trustworthy if the timestamps are guesses. The rules (design decisions, not sourced facts):
 
 1. A frame's timestamp is taken where the frame lands (`t_capture`), never where it is consumed.
 2. The monotonic clock is disciplined to GPS PPS; the offset and its drift are published, so every
@@ -41,6 +41,8 @@ triangulation. The design therefore treats a single camera plus ego motion as th
 source and uses the second camera only where its timestamp is within one frame.
 
 ## 3. Condition path
+
+Token counts and rates here are design parameters; the encode cost is measured in E3.
 
 ```
 frames ─▶ frozen DINOv2-S ─▶ 2,688 tokens ─▶ cross-attention compress ─▶ 256 tokens
@@ -62,7 +64,7 @@ previous chunk (last frame + noise) ──────────────�
 
 The renderer is a conditional video DiT with a MeanFlow objective:
 
-- latent space via a small VAE, 4 channels;
+- latent space via a small VAE, 4 channels (design parameter);
 - 8-frame chunks, seeded from the previous chunk's last frame with noise;
 - NFE 2 in the base config, NFE 1 in the Thor config (the budget shows NFE 1 is what makes
   640×360 fit in a 60 W module);
@@ -81,7 +83,7 @@ visibility test against the capture geometry, not a second network.
 
 ## 5. Learning system: how a car with no drone gets ground truth
 
-The bootstrap loop, run offline on a desktop GPU:
+The bootstrap loop (design decision), run offline on a desktop GPU:
 
 ```
 drive with the retrofit logging enabled
