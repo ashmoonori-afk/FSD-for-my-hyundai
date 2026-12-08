@@ -1,7 +1,4 @@
-# logger evidence (docs/14)
-
-wrote 2012 records in 13 segments, 396293 bytes, drops 0
-exit=0
+wrote 2012 records in 13 segments, 396360 bytes, drops 0
 
 ## clean
 log OK — 1174 records, 8 segments, kinds control,wheel,gyro,gnss,vision
@@ -10,34 +7,3 @@ exit=0
 ## replay twice
 5c50d6588779eae509d9c16238bf6fd64256d1671737256c69d2bbb0fdf9c661
 5c50d6588779eae509d9c16238bf6fd64256d1671737256c69d2bbb0fdf9c661
-
-## corrupted copy
-log: 51 problem(s)
-  - seg-000006.log: footer hash mismatch (body changed after close)
-  - seg-000006.log:3: crc mismatch (record corrupted)
-  - seg-000006.log:7: crc mismatch (record corrupted)
-  - seg-000006.log:10: crc mismatch (record corrupted)
-  - seg-000006.log:14: crc mismatch (record corrupted)
-  - seg-000006.log:17: crc mismatch (record corrupted)
-  - seg-000006.log:20: crc mismatch (record corrupted)
-  - seg-000006.log:24: crc mismatch (record corrupted)
-  - seg-000006.log:27: crc mismatch (record corrupted)
-  - seg-000006.log:30: crc mismatch (record corrupted)
-  - seg-000006.log:34: crc mismatch (record corrupted)
-  - seg-000006.log:37: crc mismatch (record corrupted)
-  - seg-000006.log:40: crc mismatch (record corrupted)
-  - seg-000006.log:44: crc mismatch (record corrupted)
-  - seg-000006.log:47: crc mismatch (record corrupted)
-  - seg-000006.log:50: crc mismatch (record corrupted)
-  - seg-000006.log:54: crc mismatch (record corrupted)
-  - seg-000006.log:57: crc mismatch (record corrupted)
-  - seg-000006.log:60: crc mismatch (record corrupted)
-  - seg-000006.log:64: crc mismatch (record corrupted)
-  ... 31 more
-exit=1
-
-## truncated copy
-log: 2 problem(s)
-  - seg-000013.log: torn tail (105 bytes) — the incomplete record was discarded
-  - seg-000013.log: footer is missing
-exit=1
