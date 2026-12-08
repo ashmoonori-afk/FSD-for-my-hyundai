@@ -1,9 +1,14 @@
-wrote 2332 records in 14 segments, 459306 bytes, drops 0
+# logger evidence (docs/14), regenerated on main 574194b: node tools/logsim.mjs <new-dir> --seconds 20
+wrote 3888 records in 24 segments, 769834 bytes, drops 0
 
 ## clean
-log OK — 1327 records, 8 segments, kinds gyro,vision,lane,control,wheel,lead,gnss
+log OK — 1248 records, 8 segments, kinds control,wheel,gyro,lead,vision,lane,gnss
 exit=0
 
+## a second recording into the same directory is refused
+LOGGER_DIR_IN_USE
+
 ## replay twice
-263b2300b7781f69af381e38c3a39eafe0cffc67a6807b6b2ac8ce301c506f89
-263b2300b7781f69af381e38c3a39eafe0cffc67a6807b6b2ac8ce301c506f89
+replay — 1248 records, 717 updates accepted, 38 rejected, trajectory d1c4ecbc07ca20cf
+d1c4ecbc07ca20cf32ac57e8acbbc8121618783378f5c857d1cdaab29e2a6858
+d1c4ecbc07ca20cf32ac57e8acbbc8121618783378f5c857d1cdaab29e2a6858
