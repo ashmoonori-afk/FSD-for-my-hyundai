@@ -1,11 +1,11 @@
 # verification log
 
-gated commit: 65fd422f0af0d55daaf96bfa63e70fcd593a3a10
-gated tree:   9fbe9b7a5b8bda6ef748715034a0be03b34a113a
-captured:     2026-12-08T04:18:40Z
+gated commit: aee38e8d30e364c9c60fbc932d2a107af364d3e6
+gated tree:   bfafddd0a96d0b11fa7d236d8c7dd3af859c7191
+captured:     2026-12-08T04:23:03Z
 
 This file is the only change committed after the gated tree.
-Read-back: git diff --name-only 65fd422f0af0d55daaf96bfa63e70fcd593a3a10..HEAD is evidence/checks.txt alone, git status is clean,
+Read-back: git diff --name-only aee38e8d30e364c9c60fbc932d2a107af364d3e6..HEAD is evidence/checks.txt alone, git status is clean,
 and anonymous git ls-remote returns HEAD of main.
 
 ## node tools/budget.mjs --config configs/legacy-base.json
@@ -104,7 +104,11 @@ budget: INVALID_VALUE: config.display.fps must be a positive number, got 0
 EXIT=2
 
 ## node tools/verify.mjs
-claims OK — 37 claims, 15 sources, 85 inline citations, all snapshots present
+claims OK — 37 claims, 15 sources, 9 standards, 85 inline citations, all snapshots present
+coverage: every ledger claim has a resolving source; every section that states a measured quantity cites a source,
+          an evidence file, or a design marker; every paragraph in docs/01 and docs/06 does too.
+not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and README. That is a documented limit,
+          not a claim of full coverage — see research/claims.md 'What this gate does not cover'.
 exit=0
 
 ## node tools/linkcheck.mjs .
