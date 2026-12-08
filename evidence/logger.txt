@@ -1,9 +1,9 @@
-wrote 2012 records in 13 segments, 396360 bytes, drops 0
+wrote 2332 records in 14 segments, 459306 bytes, drops 0
 
 ## clean
-log OK — 1174 records, 8 segments, kinds control,wheel,gyro,gnss,vision
+log OK — 1327 records, 8 segments, kinds gyro,vision,lane,control,wheel,lead,gnss
 exit=0
 
 ## replay twice
-5c50d6588779eae509d9c16238bf6fd64256d1671737256c69d2bbb0fdf9c661
-5c50d6588779eae509d9c16238bf6fd64256d1671737256c69d2bbb0fdf9c661
+263b2300b7781f69af381e38c3a39eafe0cffc67a6807b6b2ac8ce301c506f89
+263b2300b7781f69af381e38c3a39eafe0cffc67a6807b6b2ac8ce301c506f89
