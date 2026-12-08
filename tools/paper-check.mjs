@@ -5,8 +5,8 @@
  *   1. tools/figures.mjs, rerun into a temp dir, reproduces paper/numbers.tex and paper/data/* exactly.
  *   2. every \val{key} in paper/paper.tex is defined in numbers.tex.
  *   3. no generated non-integer value is typed into paper.tex as a literal (it must go through \val).
- *   4. if pdftotext is installed, the committed PDF carries the current source hash, so it was built
- *      from these numbers.
+ *   4. if pdftotext is installed, the committed PDF carries the current source hash and the current
+ *      typesetting hash (paper.tex and its image), so it was built from these numbers and this prose.
  *
  * Usage: node tools/paper-check.mjs
  */
@@ -53,7 +53,9 @@ try {
   if (!existsSync(pdf)) problems.push(`${pdf} is missing; run sh paper/build.sh`);
   else if (hasPdftotext) {
     const text = spawnSync("pdftotext", [pdf, "-"], { encoding: "utf8" }).stdout;
-    if (!text.includes(values.get("srchash"))) problems.push(`${pdf} does not carry source hash ${values.get("srchash")}; rebuild with sh paper/build.sh`);
+    for (const k of ["srchash", "texhash"]) {
+      if (!text.includes(values.get(k))) problems.push(`${pdf} does not carry ${k} ${values.get(k)}; rebuild with sh paper/build.sh`);
+    }
   }
 
   console.log(`paper check: ${values.size} generated values, ${used.size} used in paper.tex, ${fresh.length} data files, pdf hash check ${hasPdftotext ? "run" : "skipped (no pdftotext)"}`);

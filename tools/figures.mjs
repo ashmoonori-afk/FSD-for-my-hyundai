@@ -32,12 +32,17 @@ const sampler = (every) => {
 const vals = {};
 const put = (key, v) => { vals[key] = v; };
 
-// ---- source hash: the files whose behaviour the numbers depend on
-const sources = ["tools/sim.mjs", "tools/ekf.mjs", "tools/control.mjs", "tools/lanemodel.mjs", "tools/budget.mjs",
-  ...readdirSync("configs").filter((f) => f.endsWith(".json")).sort().map((f) => `configs/${f}`)];
-const h = createHash("sha256");
-for (const f of sources) h.update(f).update("\0").update(readFileSync(f)).update("\0");
-put("srchash", h.digest("hex").slice(0, 16));
+// ---- source hash: exactly the files the numbers are computed from. texhash binds the typeset PDF to
+// its prose and image; tools/paper-check.mjs requires both in the PDF, so a prose edit needs a rebuild.
+const budgetConfigs = ["legacy-base", "legacy-thor", "panel-native", "analysis-2k", "analysis-2k-coarse", "generation-2k"];
+const digest = (files) => {
+  const h = createHash("sha256");
+  for (const f of files) h.update(f).update("\0").update(readFileSync(f)).update("\0");
+  return h.digest("hex").slice(0, 16);
+};
+put("srchash", digest(["tools/figures.mjs", "tools/sim.mjs", "tools/ekf.mjs", "tools/control.mjs", "tools/lanemodel.mjs", "tools/budget.mjs",
+  ...budgetConfigs.map((c) => `configs/${c}.json`), "evidence/kr-cam/SOURCE.md"]));
+put("texhash", digest(["paper/paper.tex", "evidence/kr-cam/frame-60-keep.png"]));
 
 // ---- scene 1: estimator, error over time and the first 40 s trajectory
 for (const [tag, opts] of [["clean", { outliersAt: [] }], ["dirty", { outliersAt: [10, 20, 30] }], ["cal", { outliersAt: [], gyroBias: 0.005, visionDeg: 1.5 }]]) {
@@ -153,8 +158,7 @@ for (const [tag, lat, psi] of [["day", 0.04, 3], ["dusk", 0.25, 8]]) {
 
 // ---- budget: per config and module, encoder / generator / decoder time and sustained fps
 const budgetRows = [];
-const configs = ["legacy-base", "legacy-thor", "panel-native", "analysis-2k", "analysis-2k-coarse", "generation-2k"];
-for (const cfg of configs) {
+for (const cfg of budgetConfigs) {
   const r = spawnSync(process.execPath, ["tools/budget.mjs", "--config", `configs/${cfg}.json`, "--json"], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`budget ${cfg} exited ${r.status}: ${r.stderr}`);
   const b = JSON.parse(r.stdout);
