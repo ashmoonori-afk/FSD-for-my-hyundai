@@ -22,6 +22,7 @@ const steps = [
   ["citation gate", ["tools/verify.mjs"], 0],
   ["link gate", ["tools/linkcheck.mjs", "."], 0],
   ["limits gate", ["tools/limits-check.cjs"], 0],
+  ["paper check", ["tools/paper-check.mjs"], 0],
   ...configs.map((f) => [`budget ${f}`, ["tools/budget.mjs", "--config", f], 0]),
   ["budget --dense legacy-base", ["tools/budget.mjs", "--config", "configs/legacy-base.json", "--dense"], 0],
   ["budget refuses configs/bad.json", ["tools/budget.mjs", "--config", "configs/bad.json"], 2],

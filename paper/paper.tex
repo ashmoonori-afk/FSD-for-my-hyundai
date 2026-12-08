@@ -1,0 +1,502 @@
+% legacy-reality-view: the paper. Build with paper/build.sh. Every result number is \val{key} from
+% numbers.tex and every plot reads data/*.csv; both are written by tools/figures.mjs and checked by
+% tools/paper-check.mjs. Do not type a result into this file.
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{fillbetween}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\usepackage[numbers,sort]{natbib}
+
+\makeatletter
+\newcommand{\lrvset}[2]{\expandafter\def\csname lrv@#1\endcsname{#2}}
+\newcommand{\val}[1]{\ifcsname lrv@#1\endcsname\csname lrv@#1\endcsname\else\errmessage{undefined value #1}\fi}
+\makeatother
+\input{numbers.tex}
+
+\definecolor{cA}{HTML}{1F77B4}
+\definecolor{cB}{HTML}{D62728}
+\definecolor{cC}{HTML}{2CA02C}
+\definecolor{cD}{HTML}{9467BD}
+\definecolor{cG}{HTML}{7F7F7F}
+\pgfplotsset{every axis/.append style={font=\footnotesize, grid=major, grid style={gray!25}, legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.85, text opacity=1}},
+  table/col sep=comma}
+
+\title{A Compute-and-Sensor Retrofit for a Legacy Car:\\Generated Display, Fused Localisation and a Guarded Driver Assistant in Simulation}
+\author{legacy-reality-view project\\\small\url{https://github.com/ashmoonori-afk/legacy-reality-view}}
+\date{Version 1.0, 8 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study what it takes to add a generated overhead display and, above it, a driver assistant to a car that was never wired for either. The contribution is a design and a set of small, deterministic, reproducible models; nothing has been run on hardware or in a vehicle. A first-principles cost model shows that the generative display is a pixel and token budget problem: a 48M-parameter conditional generator at $512\times288$ costs \val{bud.legacy-base.tflop}~TFLOP per 8-frame chunk and sustains \val{bud.legacy-base.agx-orin-64.fps}~fps on an AGX Orin module with encoder and decoder included, while the same model at panel resolution needs \val{bud.panel-native.tflop}~TFLOP and fails on every candidate, including a desktop card. A seven-state extended Kalman filter fusing 1~Hz GNSS, wheel speed, a gyro and a lane-derived heading reduces position RMSE from \val{est.clean.gnss}~m to \val{est.clean.fused}~m in one seeded run and refuses each of three injected \val{est.jumpm}~m GNSS jumps. Closing the loop exposes the real limit: the controller acts only while the filter's position sigma is under 1.5~m, and that health guard, not heading quality, decides the outcome. In a seeded heading sweep a better heading source makes the loop worse (a 0.5$^\circ$ source ends \val{loop.s4h05.absfinal}~m off the path, 3$^\circ$ ends \val{loop.s4h30.absfinal}~m off), and a dual-channel monitor raises its alarm at \val{dual.alarm}~s, \val{dual.lead}~s \emph{before} the injected GNSS cut, because both channels' heading estimates diverge. A controller whose authority is scheduled on its estimator's covariance is the one component that held: \val{e6.dusk.sch.rms}~m RMS cross-track under heavy lane noise against \val{e6.dusk.fix.rms}~m for a fixed gain. We report these negative results as results, state precisely what is simulated, measured or not implemented, and argue that actuation is the line a retrofit should not cross without a hardware safety gate, which this work proposes but does not build.
+\end{abstract}
+
+\section{Introduction}
+The driver display in a modern car is increasingly an inference result: instead of drawing the objects a perception stack outputs, recent systems are reported to generate the picture from a learned feature trunk~\cite{s1,s2,s4}. Cars without such a stack are cheap and numerous. The engineering question we ask is therefore not whether the display can be copied, but what is the smallest retrofit that is honest about what it can see and what it can do.
+
+We separate two tiers (Figure~\ref{fig:arch}). Tier T0 is a display-only retrofit: compute, cameras and a panel, with no write path to the car's network. Tier T1 adds GNSS, an inertial sensor, wheel odometry, an estimator, controllers and, as a proposal, a hardware gate in front of the steering and brake interfaces. The paper makes four claims, each backed by a script in the repository:
+\begin{enumerate}
+\item \textbf{The display is a cost problem, not a model problem.} Cost scales with output pixels and with the square of the latent token count; baking the static world and generating a small dynamic layer is what fits a 60~W module (Section~\ref{sec:budget}).
+\item \textbf{The assistant needs a filter for rate, outlier rejection and covariance}, and in simulation the filter also improves accuracy over raw GNSS (Section~\ref{sec:est}).
+\item \textbf{A guarded closed loop is limited by its guard.} With a correct filter, when the controller is allowed to act matters more than how good the heading is, and a disagreement monitor can alarm for the wrong reason (Section~\ref{sec:results}).
+\item \textbf{Actuation is the line a retrofit cannot cross by software.} The safety gate, driver override and supervisor are proposed and not implemented (Section~\ref{sec:limits}).
+\end{enumerate}
+
+\section{Related work}
+\paragraph{Generated driver displays.} No paper or specification describes the production system that motivates this work. Public write-ups of the vendor's statements describe a shared vision encoder feeding a driving head and a forked conditional generator that emits 8-frame chunks at 36~fps within part of one accelerator~\cite{s1,s2,s4}; a news analysis estimates the remaining compute~\cite{s3}. We use these reports only as context for the target, never as evidence for a number. The generator family relevant to one- and two-step sampling is MeanFlow~\cite{meanflow}, which learns the average velocity of a flow over an interval. The cost structure of transformer generators, linear in parameters and tokens plus a quadratic attention term, follows from the transformer~\cite{vaswani} and its diffusion variants~\cite{dit}.
+
+\paragraph{Scene representation.} The baked static layer uses 3D Gaussian splatting~\cite{kerbl3dgs}; the encoder candidate is DINOv2~\cite{dinov2}. Both are named as components; neither is trained or run here.
+
+\paragraph{Estimation.} The filter is a standard extended Kalman filter~\cite{kalman1960} over a kinematic single-track model. We follow the textbook treatment of innovation gating with a $\chi^2$ threshold, normalised estimation error squared (NEES) as a consistency check and the Joseph-form covariance update~\cite{barshalom2001}, and the multi-sensor GNSS/inertial integration literature~\cite{groves2013,thrun2005}. The open-source openpilot project~\cite{openpilot} uses a Kalman filter of the same shape and a separate safety microcontroller~\cite{panda}; we adopt the shape, not the code.
+
+\paragraph{Path tracking.} The lateral law is the Stanley controller developed for the DARPA Grand Challenge~\cite{hoffmann2007,thrun2006stanley} with curvature feed-forward; pure pursuit~\cite{coulter1992} is the basis of the covariance-scheduled variant. Snider~\cite{snider2009} compares both. The kinematic bicycle and its limits are standard~\cite{rajamani2012}.
+
+\paragraph{Safety standards.} Functional safety, ISO 26262~\cite{iso26262}, and the safety of the intended functionality, ISO 21448~\cite{iso21448}, frame the argument in Section~\ref{sec:limits}; Korean road law restricts video the driver can see while driving~\cite{rtl49}. We use only their scope, never a clause or limit.
+
+\section{System architecture}\label{sec:arch}
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize,
+  blk/.style={draw, rounded corners=1pt, align=center, minimum height=8mm, minimum width=25mm, inner sep=2pt, fill=white},
+  sen/.style={blk, fill=cA!10, minimum width=20mm, minimum height=6mm},
+  est/.style={blk, fill=cC!12},
+  ctl/.style={blk, fill=cD!12},
+  dsp/.style={blk, fill=cG!12},
+  prop/.style={blk, dashed, draw=cB, text=cB, fill=cB!5},
+  arr/.style={-{Latex[length=1.6mm]}, thin}]
+% x columns: 0 sensors, 3.7 estimation, 7.4 guard/monitor, 11.1 control, 14.7 gate, 17.5 actuator
+\node[sen] (cam) at (0,0) {cameras};
+\node[sen] (gnss) at (0,-1.1) {GNSS A 1 Hz / B 5 Hz};
+\node[sen] (imu) at (0,-1.95) {gyro 25 Hz};
+\node[sen] (whl) at (0,-2.8) {wheel speed 50 Hz};
+\node[sen, dashed] (lid) at (0,-3.65) {lidar (update unused)};
+\node[draw=cA, rounded corners, fit=(gnss)(lid), inner sep=1.5mm] (bus) {};
+\node[est] (lane) at (3.7,0) {lane tracker\\2-state, 3$\sigma$ gate};
+\node[est] (ekfa) at (3.7,-1.5) {EKF channel A\\GNSS A + odometry + vision};
+\node[est] (ekfb) at (3.7,-3.0) {EKF channel B\\GNSS B + odometry + vision};
+\node[ctl] (guard) at (7.4,-1.5) {health guard\\$\sigma_{pos}<1.5$ m};
+\node[ctl] (mon) at (7.4,-3.0) {disagreement monitor\\every 0.5 s, 3 strikes};
+\node[ctl] (sched) at (11.1,0) {scheduled pursuit\\authority from $\Sigma$};
+\node[ctl] (stan) at (11.1,-1.5) {Stanley + feed-forward\\tyre clamp};
+\node[ctl] (lon) at (11.1,-3.0) {longitudinal PID\\+ AEB};
+\node[prop, minimum height=38mm, minimum width=22mm] (gate) at (14.7,-1.5) {safety gate MCU\\limits, watchdog,\\driver override\\[2pt]\textbf{proposed,}\\\textbf{not implemented}};
+\node[prop, minimum width=16mm] (act) at (17.5,-1.5) {steering /\\brake};
+\node[dsp] (enc) at (0,1.6) {encoder (features)};
+\node[dsp] (gen) at (3.7,1.6) {generator\\$512{\times}288$, 8 frames};
+\node[dsp] (dec) at (7.4,1.6) {decoder};
+\node[dsp] (comp) at (11.1,1.6) {compositor\\baked 3DGS + overlay};
+\node[dsp, minimum width=22mm] (pan) at (14.7,1.6) {panel};
+\draw[arr] (cam) -- (enc);
+\draw[arr] (enc) -- (gen); \draw[arr] (gen) -- (dec); \draw[arr] (dec) -- (comp); \draw[arr] (comp) -- (pan);
+\draw[arr] (cam) -- (lane);
+\draw[arr] (lane) -- node[right]{heading} (ekfa);
+\draw[arr] (lane) -- node[above]{lane estimate, $\Sigma$} (sched);
+\draw[arr] (bus.east |- ekfa) -- (ekfa);
+\draw[arr] (bus.east |- ekfb) -- (ekfb);
+\draw[arr] (ekfa) -- (guard);
+\draw[arr] (ekfa.east) ++(0,-0.2) -- (mon.north west);
+\draw[arr] (ekfb) -- (mon);
+\draw[arr] (guard) -- node[below]{on/off} (stan);
+\draw[arr] (mon) -- node[above]{inhibit} (lon);
+\draw[arr] (sched.east) -- (sched.east -| gate.west);
+\draw[arr] (stan) -- (gate);
+\draw[arr] (lon.east) -- (lon.east -| gate.west);
+\draw[arr] (gate) -- (act);
+\begin{scope}[on background layer]
+\node[draw=cG, dotted, rounded corners, fit=(enc)(pan), inner sep=2mm, label={[cG]above:{T0 display tier (cost model only): no write path to the vehicle network}}] {};
+\node[draw=cG, dotted, rounded corners, fit=(cam)(bus)(act)(gate), inner sep=2mm, label={[cG]below:{T1 assistant tier (simulated). Red dashed: proposed, not implemented.}}] {};
+\end{scope}
+\end{tikzpicture}}
+\caption{Architecture. Solid blocks exist as code and run in simulation (\texttt{tools/ekf.mjs}, \texttt{control.mjs}, \texttt{lanemodel.mjs}, \texttt{sim.mjs}); the display blocks exist only as a cost model (\texttt{tools/budget.mjs}). Red dashed blocks are proposals with no implementation. The generated picture is an output of the system and is never an input to the assistant.}
+\label{fig:arch}
+\end{figure}
+
+Figure~\ref{fig:arch} shows both tiers. The design rule that couples them is one-directional: the path the controller follows is drawn by the compositor from the same pose, alarm state is drawn into the scene, and the generated picture is never an input to the assistant. A lead vehicle that appears only in a generated region is a fault, not a target. This makes a renderer that can hallucinate tolerable next to a braking function, because nothing downstream reads it.
+
+\subsection{Display cost model}\label{sec:budget}
+For a chunk of $T=(W/p)(H/p)F$ latent tokens with patch size $p$, an $L$-layer transformer of width $d$ and $P$ parameters sampled with NFE function evaluations, the model in \texttt{tools/budget.mjs} computes
+\begin{align}
+F_{\text{gen}} &= \left(2PT + 4LdT^2\right)\,\mathrm{NFE}, \label{eq:flop}\\
+t_{\text{chunk}} &= \max\!\left(\frac{F_{\text{gen}}}{\mathrm{MFU}\cdot\text{peak}},\ \frac{B}{0.6\cdot\text{bandwidth}}\right),
+\end{align}
+plus an encoder at 15~Hz over all cameras and a decoder over the latent cells. The model FLOPs utilisation is an assumption, MFU$=0.15$, swept by a factor of two either way; a verdict that flips inside that band is reported as unsettled. For the base configuration the linear term is \val{bud.legacy-base.lin}~TFLOP and the attention term \val{bud.legacy-base.attn}~TFLOP per chunk of \val{bud.legacy-base.tokens} tokens; at panel resolution the token count rises to \val{bud.panel-native.tokens} and the quadratic term dominates.
+
+\section{Estimator}\label{sec:est}
+\subsection{State and motion model}
+The state is $\mathbf{x}=[p_x,\,p_y,\,\psi,\,v,\,r,\,b_g,\,b_a]^\top$: planar position, heading, speed, physical yaw rate, gyro bias and accelerometer bias. With step $\Delta t=0.02$~s and measured acceleration $a_m$, the prediction implemented in \texttt{EKF.predict} is
+\begin{equation}
+\mathbf{x}^- = \begin{bmatrix} p_x + v\cos\psi\,\Delta t\\ p_y + v\sin\psi\,\Delta t\\ \operatorname{wrap}(\psi + r\,\Delta t)\\ v + (a_m - b_a)\Delta t\\ r\\ b_g\\ b_a\end{bmatrix},\qquad
+F = I_7 + \begin{bmatrix}
+0&0&-v\sin\psi\,\Delta t&\cos\psi\,\Delta t&0&0&0\\
+0&0&v\cos\psi\,\Delta t&\sin\psi\,\Delta t&0&0&0\\
+0&0&0&0&\Delta t&0&0\\
+0&0&0&0&0&0&-\Delta t\\
+\multicolumn{7}{c}{\mathbf{0}_{3\times7}}
+\end{bmatrix},
+\end{equation}
+with $P^- = FPF^\top + Q$ and $Q=\operatorname{diag}(0.02^2,\,0.02^2,\,(0.1^\circ)^2,\,0.1^2,\,(0.02^\circ)^2,\,0.0005^2,\,0.05^2)$ applied per step.
+
+\subsection{Measurements}
+Each sensor is a linear or linearised update $z=h(\mathbf{x})+\nu$:
+\begin{align*}
+\text{GNSS:}\quad & h=[p_x,\,p_y]^\top, & R&=\sigma_g^2 I_2,\\
+\text{wheel speed:}\quad & h=v, & R&=\sigma_v^2,\\
+\text{gyro:}\quad & h=r+b_g, & R&=\sigma_r^2,\\
+\text{vision heading:}\quad & h=\psi\ \ (\text{innovation wrapped to }(-\pi,\pi]), & R&=\sigma_\psi^2,\\
+\text{lidar landmark:}\quad & h=\big[\lVert \mathbf{m}-\mathbf{p}\rVert,\ \operatorname{wrap}(\operatorname{atan2}(m_y-p_y,m_x-p_x)-\psi)\big]^\top. &&
+\end{align*}
+The gyro reads physical rate plus bias. An earlier revision modelled it as rate minus bias; correcting that sign changed several closed-loop results, which is why the results here supersede the working paper.
+
+\subsection{Gated Joseph-form update}
+For innovation $\boldsymbol{\nu}=z-h(\mathbf{x}^-)$ and $S=HP^-H^\top+R$, the update is accepted only if
+\begin{equation}
+d^2=\boldsymbol{\nu}^\top S^{-1}\boldsymbol{\nu}\ \le\ 3\,\chi^2_{m,0.95},
+\end{equation}
+where $m$ is the measurement dimension. The factor 3 widens the textbook gate because the kinematic model's own error produces healthy innovations beyond it. A rejected update inflates the diagonal of $P$ by 2\,\% so that a period of model error cannot lock the filter out of its own corrections. An accepted update applies
+\begin{equation}
+K=P^-H^\top S^{-1},\qquad \mathbf{x}=\mathbf{x}^-+K\boldsymbol{\nu},\qquad P=(I-KH)P^-(I-KH)^\top + KRK^\top,
+\end{equation}
+followed by explicit symmetrisation. The health signal used by the controller is $\sigma_{pos}=\sqrt{P_{11}+P_{22}}$.
+
+\subsection{Lane heading filter}
+Vision heading comes from a two-state lane tracker (heading offset and its rate) with a $3\sigma$ gate and a per-frame confidence weight (\texttt{tools/lanemodel.mjs}). Per-frame detections carry 3$^\circ$ noise and a bad fit 5\,\% of the time.
+
+\section{Control and safety monitor}\label{sec:ctl}
+\paragraph{Lateral.} The Stanley law with curvature feed-forward and a tyre-limited clamp is
+\begin{equation}
+\delta = \psi_e + \arctan\frac{k\,e}{v+\varepsilon} + \arctan(L\kappa),\qquad |\delta| \le \min\!\left(\delta_{\max},\ \arctan\frac{a_{lat,\max}L}{v^2}\right),
+\end{equation}
+with $k=0.8$ (0.5 in the closed-loop scenes), $\varepsilon=1$~m/s, wheelbase $L=2.70$~m, $\delta_{\max}=35^\circ$ and $a_{lat,\max}=4$~m/s$^2$. The clamp is the friction circle written as a steering limit; without it a kinematic plant spins on a large error. The applied wheel angle follows the command through a first-order lag of 0.15~s.
+
+\paragraph{Covariance-scheduled pursuit.} The variant used in experiment E6 takes its authority from the lane estimate's uncertainty:
+\begin{equation}
+\rho=\tfrac{1}{\sqrt2}\left\lVert\left(\tfrac{\sigma_{lat}}{0.3\,\text{m}},\ \tfrac{\sigma_\psi}{2^\circ}\right)\right\rVert,\qquad
+\text{authority}=\min\!\left(0.7,\ \frac{1}{1+\rho^2}\right),\qquad
+L_d=\max(12,\,2v)(1+\rho).
+\end{equation}
+
+\paragraph{Longitudinal and emergency braking.} A PID on speed error with a headway feed-forward is clamped to $[-4,+2]$~m/s$^2$ and 3~m/s$^3$, with the integrator frozen on override, long saturation or hot brakes. The AEB law requests braking when
+\begin{equation}
+d < d_0 + v\,t_r + \frac{v^2}{2a_{\text{ref}}} - v_{\text{lead}}t_r \quad\text{or}\quad \text{TTC}<1.6\text{ s},\qquad a_{\text{cmd}} = -\min\!\left(a_{\text{ref}},\ \frac{v^2}{2\max(d-d_0,0.1)}\right),
+\end{equation}
+with $d_0=2$~m, $t_r=1$~s and $a_{\text{ref}}=6$~m/s$^2$.
+
+\paragraph{Health guard.} In the closed-loop scenes the controller acts only while $\sigma_{pos}<1.5$~m. Otherwise the commanded wheel angle is zero and the simulated car coasts; there is no driver model, so ``assist off'' in simulation means ``nobody steers''.
+
+\paragraph{Dual-channel monitor.} Channel A fuses GNSS A (1~Hz, $\sigma=1.5$~m) with wheel, gyro and vision heading; channel B uses an independent GNSS B (5~Hz, $\sigma=2.5$~m) with the same wheel, gyro and vision streams. Every 0.5~s after $t=8$~s the monitor marks a tick bad if channel A's last fix is older than 2.5~s, if the positions differ by more than 3~m, or if the headings differ by more than 0.08~rad (4.6$^\circ$). Three consecutive bad ticks raise the alarm, inhibit the assist and keep channel B if A's fix is more than 2~s old, otherwise A. Channel B protects against one receiver failing, not against a tunnel, which is common-mode.
+
+\section{Experimental setup}\label{sec:setup}
+All experiments are deterministic simulations in \texttt{tools/sim.mjs} with a seeded PRNG; Table~\ref{tab:scenes} lists them. The road is a 200~m straight, a 90$^\circ$ left bend of radius 300~m and a 600~m straight, resampled every metre. The plant is a kinematic bicycle. Sensors: 1~Hz GNSS at $\sigma=1.5$~m, 50~Hz wheel speed at 0.15~m/s, 25~Hz gyro at 0.5$^\circ$/s with a constant 0.02~rad/s bias, and 16.7~Hz vision heading at 3$^\circ$ (``raw'' set); the ``calibrated'' set uses a 0.005~rad/s bias and 1.5$^\circ$ heading. The budget model is evaluated on the configurations in \texttt{configs/}. Each scene is one seeded run; Section~\ref{sec:limits} discusses what that does and does not support.
+
+\begin{table}[t]
+\centering\small
+\caption{Scenes. ``Truth path'' means the vehicle follows the road exactly and only the estimate is scored.}
+\label{tab:scenes}
+\begin{tabular}{@{}llll@{}}
+\toprule
+scene & what runs & seed & scored quantity\\
+\midrule
+1 estimator & truth path, sensors $\to$ EKF, 15 m/s, 40 s & 7 & position RMSE vs raw GNSS\\
+2 tracking & Stanley on the true pose, 2 m initial offset & -- & cross-track after 5 s\\
+3 AEB & 20 m/s toward a lead at 12 m/s braking at 3 m/s$^2$ & 11 & brake time, minimum gap\\
+4 closed loop & sensors $\to$ EKF $\to$ guard $\to$ Stanley $\to$ plant, 10 m/s & 5, 6 & true cross-track\\
+4b heading sweep & scene 4 with four heading/bias pairs & 4 & final cross-track\\
+5 dual channel & two EKFs + monitor, GNSS A lost at 15 s & 9 & alarm time, kept channel\\
+6 lane filter & lane tracker, open loop & 12 & heading RMSE\\
+7 E6 & lane pursuit, fixed vs scheduled authority & 21 & cross-track RMS after 15 s\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results}\label{sec:results}
+Table~\ref{tab:headline} collects the headline numbers; the figures show the time series behind them.
+
+\begin{table}[t]
+\centering\small
+\caption{Headline results, generated by \texttt{tools/figures.mjs} from the code at source hash \texttt{\val{srchash}}.}
+\label{tab:headline}
+\begin{tabular}{@{}lll@{}}
+\toprule
+result & value & figure\\
+\midrule
+GNSS-only position RMSE, scene 1 (\val{est.clean.scored} s) & \val{est.clean.gnss} m & \ref{fig:est}\\
+fused RMSE, raw sensors / calibrated & \val{est.clean.fused} m / \val{est.cal.fused} m & \ref{fig:est}\\
+improvement over GNSS, raw / calibrated & \val{est.clean.gain}$\times$ / \val{est.cal.gain}$\times$ & \\
+mean position NEES (expected 2) & \val{est.clean.nees} & \\
+GNSS jumps refused / next fix accepted & \val{est.dirty.jumpsrejected} of 3 / \val{est.dirty.nextaccepted} of 3 & \ref{fig:est}\\
+tracking on true pose: max after 5 s, final & \val{trk.maxafter5cm} cm, \val{trk.finalcm} cm & \\
+AEB: brake request, minimum gap, contacts & \val{aeb.brakeat} s, \val{aeb.mingap} m, \val{aeb.collisions} & \\
+AEB: ego speed when the \val{aeb.elapsed} s horizon ends & \val{aeb.egofinal} m/s & \\
+closed loop raw (seed 5): max after 5 s, final, inhibited & \val{loop.raw5.maxafter5} m, \val{loop.raw5.absfinal} m, \val{loop.raw5.inhibpct}\,\% & \ref{fig:loop}\\
+closed loop calibrated (seed 6): final, inhibited & \val{loop.cal6.absfinal} m, \val{loop.cal6.inhibpct}\,\% & \ref{fig:loop}\\
+closed loop calibrated (seed 4): final, inhibited & \val{loop.s4h15.absfinal} m, \val{loop.s4h15.inhibpct}\,\% & \ref{fig:sweep}\\
+monitor alarm / GNSS cut / lead & \val{dual.alarm} s / \val{dual.cut} s / \val{dual.lead} s early & \ref{fig:dual}\\
+lane heading, raw frame / filtered & \val{lane.raw}$^\circ$ / \val{lane.filt}$^\circ$ & \\
+E6 dusk regime, fixed / scheduled RMS & \val{e6.dusk.fix.rms} m / \val{e6.dusk.sch.rms} m & \ref{fig:e6}\\
+display, base config on AGX Orin: fps, pipeline & \val{bud.legacy-base.agx-orin-64.fps}, \val{bud.legacy-base.agx-orin-64.pipe} ms & \ref{fig:budget}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Estimator}
+Figure~\ref{fig:est} shows the position error of raw GNSS and of the fused estimate. With the raw sensor set the filter reduces RMSE from \val{est.clean.gnss}~m to \val{est.clean.fused}~m over \val{est.clean.scored}~s; the calibrated set reaches \val{est.cal.fused}~m. In the run with three injected jumps, each jump of \val{est.jumpm}~m is refused by the gate and the next ordinary fix is accepted; over the \val{est.dirty.scored}~s before the first jump the fused RMSE is \val{est.dirty.fused}~m against \val{est.dirty.gnss}~m for GNSS. The mean position NEES is \val{est.clean.nees} where a consistent two-dimensional estimate would average 2, so the reported covariance is conservative by about a factor of two. That matters below: the health guard reads this covariance.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.52\linewidth, height=5cm, xlabel={time (s)}, ylabel={position error (m)}, ymin=0, ymax=6, xmin=0, xmax=40, title={raw sensors, no jumps}, legend pos=north east]
+\addplot[only marks, mark=*, mark size=1pt, cG] table[x=t, y=err] {data/est-clean-gnss.csv};
+\addplot[thick, cA] table[x=t, y=err] {data/est-clean.csv};
+\addplot[dashed, cC] table[x=t, y=sigma] {data/est-clean.csv};
+\legend{GNSS fix, fused, $\sigma_{pos}$}
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=0.52\linewidth, height=5cm, xlabel={time (s)}, ymode=log, ymin=0.05, ymax=100, xmin=0, xmax=40, title={three injected GNSS jumps}, legend pos=north west]
+\addplot[only marks, mark=*, mark size=1pt, cG] table[x=t, y=err] {data/est-dirty-gnss.csv};
+\addplot[only marks, mark=x, mark size=3pt, thick, cB] table[x=t, y expr={\thisrow{jump}>0 ? \thisrow{err} : nan}] {data/est-dirty-gnss.csv};
+\addplot[thick, cA] table[x=t, y=err] {data/est-dirty.csv};
+\legend{GNSS fix, refused jump, fused}
+\end{axis}
+\end{tikzpicture}
+\caption{Scene 1, estimator on the truth path (seed 7). Left: the fused error stays below the GNSS scatter. Right (log scale): each jump is refused and the fused estimate does not follow it.}
+\label{fig:est}
+\end{figure}
+
+\subsection{Tracking and braking in isolation}
+On the true pose, Stanley converges from a \val{trk.offset}~m offset to \val{trk.maxafter5cm}~cm of cross-track within 5~s, with the steering on its limit for \val{trk.satpct}\,\% of steps. The AEB scene requests braking at \val{aeb.brakeat}~s and has \val{aeb.collisions} contacts over the run, with a minimum gap of \val{aeb.mingap}~m; the run ends on its \val{aeb.elapsed}~s horizon (\val{aeb.reason}) with the ego still moving at \val{aeb.egofinal}~m/s, so it does not demonstrate a complete stop.
+
+\subsection{Closing the loop: the guard decides}
+Figure~\ref{fig:loop} closes the loop on the fused state. With the raw sensor set (seed 5) the car stays within \val{loop.raw5.maxafter5}~m after 5~s and ends \val{loop.raw5.absfinal}~m from the path, with assist inhibited on \val{loop.raw5.inhibpct}\,\% of steps. With the calibrated set (seed 6) the guard inhibits assist on \val{loop.cal6.inhibpct}\,\% of steps, the car coasts straight through the bend and ends \val{loop.cal6.absfinal}~m off. The sensors are better and the outcome is worse.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.46\linewidth, height=5.4cm, xlabel={$x$ (m)}, ylabel={$y$ (m)}, axis equal image, xmin=150, xmax=560, ymin=-40, ymax=330, title={trajectories through the bend}, legend pos=north west]
+\addplot[line width=3pt, gray!35] table[x=x, y=y] {data/road.csv};
+\addplot[thick, cA] table[x=raw5_x, y=raw5_y] {data/loops.csv};
+\addplot[thick, cB] table[x=cal6_x, y=cal6_y] {data/loops.csv};
+\legend{road, raw (seed 5), calibrated (seed 6)}
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=0.54\linewidth, height=5.4cm, xlabel={time (s)}, ylabel={true cross-track (m)}, xmin=0, xmax=40, ymin=-5, ymax=60, title={cross-track and guard state}, legend pos=north west]
+\addplot[const plot, draw=none, fill=cB!12] table[x=t, y expr={(1-\thisrow{cal6_ok})*60}] {data/loops.csv} \closedcycle;
+\addplot[thick, cA] table[x=t, y=raw5_e] {data/loops.csv};
+\addplot[thick, cB] table[x=t, y=cal6_e] {data/loops.csv};
+\legend{assist inhibited (calibrated), raw (seed 5), calibrated (seed 6)}
+\end{axis}
+\end{tikzpicture}
+\caption{Scene 4, closed loop at 10 m/s. Shaded: steps on which the calibrated run's position sigma is at or above 1.5 m and the assist is off. With no driver model the car then coasts with the wheel straight.}
+\label{fig:loop}
+\end{figure}
+
+The seed-4 sweep in Figure~\ref{fig:sweep} isolates the heading source. A 3$^\circ$ source ends \val{loop.s4h30.absfinal}~m off with \val{loop.s4h30.inhibpct}\,\% of steps inhibited; 1.5$^\circ$ ends \val{loop.s4h15.absfinal}~m off (\val{loop.s4h15.inhibpct}\,\%); 0.5$^\circ$ ends \val{loop.s4h05.absfinal}~m off (\val{loop.s4h05.inhibpct}\,\%); and 0.2$^\circ$ ends \val{loop.s4h02.absfinal}~m off (\val{loop.s4h02.inhibpct}\,\%). The final error tracks the fraction of time the guard holds the assist off, not the heading quality. The 1.5~m threshold sits at the filter's typical position sigma at 1~Hz GNSS (final sigmas between \val{loop.s4h30.finalsigma} and \val{loop.s4h05.finalsigma}~m in the sweep), so small differences in the covariance switch the controller on or off. Why the better heading sources yield more inhibited steps is not established by these runs; what is established is that the guard, its threshold and the absence of a fallback behaviour determine the outcome. Those are design decisions, not tuning.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.42\linewidth, height=5cm, xlabel={heading source $\sigma_\psi$ ($^\circ$)}, ylabel={final $|$cross-track$|$ (m)}, xmode=log, log basis x=10, xtick={0.2,0.5,1.5,3}, xticklabels={0.2,0.5,1.5,3}, ymin=0, ymax=30, axis y line*=left, title={seed-4 heading sweep}]
+\addplot[thick, mark=*, cB] table[x=deg, y=absfinal] {data/sweep.csv}; \label{pl:abs}
+\end{axis}
+\begin{axis}[width=0.42\linewidth, height=5cm, xmode=log, xtick=\empty, ymin=0, ymax=100, axis y line*=right, axis x line=none, ylabel={assist inhibited (\%)}, grid=none]
+\addplot[thick, dashed, mark=square*, cG] table[x=deg, y=inhibpct] {data/sweep.csv};
+\addlegendimage{/pgfplots/refstyle=pl:abs}
+\legend{inhibited, final error}
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=0.48\linewidth, height=5cm, xlabel={time (s)}, ylabel={true cross-track (m)}, xmin=0, xmax=40, ymin=-5, ymax=32, title={the four sweep runs}, legend pos=north west, legend columns=2]
+\addplot[thick, cA] table[x=t, y=s4h30_e] {data/loops.csv};
+\addplot[thick, cC] table[x=t, y=s4h15_e] {data/loops.csv};
+\addplot[thick, cB] table[x=t, y=s4h05_e] {data/loops.csv};
+\addplot[thick, cD] table[x=t, y=s4h02_e] {data/loops.csv};
+\legend{3$^\circ$, 1.5$^\circ$, 0.5$^\circ$, 0.2$^\circ$}
+\end{axis}
+\end{tikzpicture}
+\caption{Scene 4b, the heading sweep (seed 4; gyro bias 0.02, 0.005, 0.002 and 0.001 rad/s respectively). Left: final error follows the inhibited fraction. Right: cross-track over time.}
+\label{fig:sweep}
+\end{figure}
+
+\subsection{The monitor alarms before the fault}
+Figure~\ref{fig:dual} shows the dual-channel monitor. The first bad tick is at \val{dual.firstbad}~s, where the channels differ by \val{dual.firstbaddpos}~m and \val{dual.firstbaddyaw}$^\circ$; the alarm follows at \val{dual.alarm}~s, \val{dual.lead}~s before GNSS A is cut at \val{dual.cut}~s, and the monitor keeps channel A. The right panel explains why: before the cut, channel A's heading error reaches \val{dual.maxyawA}$^\circ$ and channel B's \val{dual.maxyawB}$^\circ$. The monitor correctly detects a disagreement, but the disagreement is a heading divergence inside the filters, not the injected GNSS fault, and the channel it keeps is the one whose heading is further off at that moment. Both final position errors are small (A \val{dual.errA}~m, B \val{dual.errB}~m) because the assist is inhibited after the alarm. We record this as a false alarm and as evidence that the heading estimate of the corrected filter needs work; we did not tune the monitor to hide it.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.5\linewidth, height=5.2cm, xlabel={time (s)}, ylabel={channel disagreement}, xmin=8, xmax=30, ymin=0, ymax=45, title={monitor ticks}, legend pos=north east, legend columns=2]
+\addplot[thick, mark=*, mark size=1pt, cA] table[x=t, y=dpos] {data/dual-monitor.csv};
+\addplot[thick, mark=square*, mark size=1pt, cD] table[x=t, y=dyawdeg] {data/dual-monitor.csv};
+\addplot[dashed, cA, domain=8:30] {3};
+\addplot[dashed, cD, domain=8:30] {4.58};
+\draw[cB, very thick] (axis cs:\val{dual.cut},0) -- (axis cs:\val{dual.cut},45) node[pos=0.55, right, font=\scriptsize]{GNSS A cut};
+\draw[orange, very thick] (axis cs:\val{dual.alarm},0) -- (axis cs:\val{dual.alarm},45) node[pos=0.97, right, font=\scriptsize, fill=white, inner sep=1pt]{alarm};
+\legend{$|\Delta p|$ (m), $|\Delta\psi|$ ($^\circ$), 3 m gate, 4.6$^\circ$ gate}
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=0.5\linewidth, height=5.2cm, xlabel={time (s)}, ylabel={heading error ($^\circ$)}, xmin=0, xmax=30, ymin=-50, ymax=50, title={per-channel heading error vs truth}, legend pos=south east]
+\addplot[thick, cA] table[x=t, y=yawA] {data/dual-err.csv};
+\addplot[thick, cC] table[x=t, y=yawB] {data/dual-err.csv};
+\draw[cB, very thick] (axis cs:\val{dual.cut},-50) -- (axis cs:\val{dual.cut},50);
+\draw[orange, very thick] (axis cs:\val{dual.alarm},-50) -- (axis cs:\val{dual.alarm},50);
+\legend{channel A, channel B}
+\end{axis}
+\end{tikzpicture}
+\caption{Scene 5, dual-channel monitor (seed 9). Left: disagreement at each 0.5 s tick with the two gates; three consecutive bad ticks raise the alarm. Right: each channel's heading error against the truth, which the monitor itself cannot see.}
+\label{fig:dual}
+\end{figure}
+
+\subsection{Authority scheduled on the estimate}
+The temporal lane filter cuts the per-frame heading error from \val{lane.raw}$^\circ$ to \val{lane.filt}$^\circ$ (\val{lane.gain}$\times$) and rejects \val{lane.rejpct}\,\% of frames as bad fits. Closing the loop on it (Figure~\ref{fig:e6}), a fixed-gain pursuit reaches \val{e6.day.fix.rms}~m RMS in daylight noise with the steering saturated \val{e6.day.fix.sat}\,\% of the time; the covariance-scheduled controller reaches \val{e6.day.sch.rms}~m with \val{e6.day.sch.sat}\,\% saturation. Under the degraded regime the scheduled controller does better still, \val{e6.dusk.sch.rms}~m against \val{e6.dusk.fix.rms}~m, because it trades response for stability. Its chatter is higher in daylight (\val{e6.day.sch.chatter}$^\circ$ against \val{e6.day.fix.chatter}$^\circ$ per step). This is the one component whose closed loop held in every regime we ran.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar, width=0.62\linewidth, height=4.8cm, bar width=14pt, ylabel={cross-track RMS after 15 s (m)}, symbolic x coords={daylight, degraded}, xtick=data, xticklabels={{daylight (0.04 m, 3$^\circ$)}, {degraded (0.25 m, 8$^\circ$)}}, ymin=0, ymax=8, enlarge x limits=0.45, area legend, legend style={at={(0.5,1.03)}, anchor=south, legend columns=2}, nodes near coords, nodes near coords style={font=\scriptsize}]
+\addplot[fill=cG!50] coordinates {(daylight,\val{e6.day.fix.rms}) (degraded,\val{e6.dusk.fix.rms})};
+\addplot[fill=cA!70] coordinates {(daylight,\val{e6.day.sch.rms}) (degraded,\val{e6.dusk.sch.rms})};
+\legend{fixed gain, scheduled authority}
+\end{axis}
+\end{tikzpicture}
+\caption{Scene 7 (E6), lane pursuit on the filtered lane estimate (seed 21).}
+\label{fig:e6}
+\end{figure}
+
+\subsection{What the display costs}
+Figure~\ref{fig:budget} breaks the per-chunk time of the base configuration into encoder, generator and decoder on each module; Table~\ref{tab:budget} gives the sustained rate (encoder, generator and decoder run back to back) and the verdict for every configuration. On AGX Orin the base configuration sustains \val{bud.legacy-base.agx-orin-64.fps}~fps with a \val{bud.legacy-base.agx-orin-64.pipe}~ms pipeline. The Thor-class part is faster but exceeds the thermal and power envelope in this configuration. Panel-native generation fails on every candidate, including the \texttt{rtx-5090-bench} desktop reference at \val{bud.panel-native.rtx-5090-bench.fps}~fps. For a 2K analysis model, the patch size decides: patch 16 gives \val{bud.analysis-2k.tokens} tokens and \val{bud.analysis-2k.agx-orin-64.fps}~fps on AGX Orin, patch 32 gives \val{bud.analysis-2k-coarse.tokens} tokens and \val{bud.analysis-2k-coarse.agx-orin-64.fps}~fps. 2K generation is out of reach everywhere (\val{bud.generation-2k.tflop}~TFLOP per chunk). The display therefore stays at $512\times288$ to $640\times360$ and is upscaled over a baked static layer.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[xbar stacked, width=0.7\linewidth, height=4.2cm, bar width=10pt, xlabel={time per 8-frame chunk (ms), MFU 0.15}, ytick={0,1,2}, yticklabels={Orin NX 16, AGX Orin 64, Thor T5000}, y dir=reverse, xmin=0, area legend, legend style={at={(0.97,0.5)}, anchor=east}, enlarge y limits=0.3]
+\addplot[fill=cC!60] table[x=enc, y=module] {data/budget-base.csv};
+\addplot[fill=cA!70] table[x=gen, y=module] {data/budget-base.csv};
+\addplot[fill=cD!60] table[x=dec, y=module] {data/budget-base.csv};
+\legend{encoder, generator, decoder}
+\end{axis}
+\end{tikzpicture}
+\caption{Display budget for the base configuration ($512\times288$, 8 frames, NFE 2, 48M parameters), decode included. Model results, not measurements: no hardware anchor exists, and MFU is an assumption swept $\pm2\times$ in \texttt{evidence/budget-*.txt}.}
+\label{fig:budget}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\caption{Sustained display rate (fps, encoder + generator + decoder) and verdict per configuration and module. A verdict lists every failed check.}
+\label{tab:budget}
+\begin{tabular}{@{}lrll@{}}
+\toprule
+configuration (TFLOP/chunk) & module & fps & verdict\\
+\midrule
+legacy-base (\val{bud.legacy-base.tflop}) & Orin NX 16 & \val{bud.legacy-base.orin-nx-16.fps} & \val{bud.legacy-base.orin-nx-16.verdict}\\
+ & AGX Orin 64 & \val{bud.legacy-base.agx-orin-64.fps} & \val{bud.legacy-base.agx-orin-64.verdict}\\
+ & Thor T5000 & \val{bud.legacy-base.thor-t5000.fps} & \val{bud.legacy-base.thor-t5000.verdict}\\
+legacy-thor (\val{bud.legacy-thor.tflop}) & AGX Orin 64 & \val{bud.legacy-thor.agx-orin-64.fps} & \val{bud.legacy-thor.agx-orin-64.verdict}\\
+ & Thor T5000 & \val{bud.legacy-thor.thor-t5000.fps} & \val{bud.legacy-thor.thor-t5000.verdict}\\
+panel-native (\val{bud.panel-native.tflop}) & AGX Orin 64 & \val{bud.panel-native.agx-orin-64.fps} & \val{bud.panel-native.agx-orin-64.verdict}\\
+ & Thor T5000 & \val{bud.panel-native.thor-t5000.fps} & \val{bud.panel-native.thor-t5000.verdict}\\
+ & RTX 5090 bench & \val{bud.panel-native.rtx-5090-bench.fps} & \val{bud.panel-native.rtx-5090-bench.verdict}\\
+analysis-2k (\val{bud.analysis-2k.tflop}) & AGX Orin 64 & \val{bud.analysis-2k.agx-orin-64.fps} & \val{bud.analysis-2k.agx-orin-64.verdict}\\
+ & Thor T5000 & \val{bud.analysis-2k.thor-t5000.fps} & \val{bud.analysis-2k.thor-t5000.verdict}\\
+analysis-2k-coarse (\val{bud.analysis-2k-coarse.tflop}) & AGX Orin 64 & \val{bud.analysis-2k-coarse.agx-orin-64.fps} & \val{bud.analysis-2k-coarse.agx-orin-64.verdict}\\
+ & Thor T5000 & \val{bud.analysis-2k-coarse.thor-t5000.fps} & \val{bud.analysis-2k-coarse.thor-t5000.verdict}\\
+generation-2k (\val{bud.generation-2k.tflop}) & AGX Orin 64 & \val{bud.generation-2k.agx-orin-64.fps} & \val{bud.generation-2k.agx-orin-64.verdict}\\
+ & Thor T5000 & \val{bud.generation-2k.thor-t5000.fps} & \val{bud.generation-2k.thor-t5000.verdict}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Korean road footage}
+To anchor the noise regimes in a real Korean road scene, we measured frames of a CC0 onboard video recorded in Wonju on 16 April 2020~\cite{wonju}. Figure~\ref{fig:kr} shows the one committed frame and the recorded image statistics: mean luminance ranges from \val{kr.lummin} to \val{kr.lummax} and the 95th-percentile gradient in the lower-centre band peaks at \val{kr.g95max} across \val{kr.frames} frames. The clip is dusk, in traffic, with a vehicle ahead, which is why it labels the degraded regime. The measurement anchors the \emph{label} only: the 8$^\circ$ and 0.25~m noise values of that regime are assumptions, not quantities measured from the footage.
+
+\begin{figure}[t]
+\centering
+\begin{minipage}{0.47\linewidth}\centering
+\includegraphics[width=\linewidth]{../evidence/kr-cam/frame-60-keep.png}
+\end{minipage}\hfill
+\begin{minipage}{0.5\linewidth}\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=4.6cm, xlabel={frame time (s)}, ylabel={value}, xtick={5,30,60,90,120}, ymin=0, ymax=150, legend pos=south east, legend columns=2]
+\addplot[thick, mark=*, cA] table[x=t, y=lum] {data/krcam.csv};
+\addplot[thick, mark=square*, cC] table[x=t, y=contrast] {data/krcam.csv};
+\addplot[thick, mark=triangle*, cB] table[x=t, y=g95] {data/krcam.csv};
+\addplot[thick, mark=diamond*, cD] table[x=t, y=g50] {data/krcam.csv};
+\legend{mean lum., contrast $\sigma$, grad. p95, grad. p50}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\caption{Left: the committed frame at $t=60$ s ($854\times480$, CC0, Wikimedia Commons). Right: image statistics of five frames as recorded in \texttt{evidence/kr-cam/SOURCE.md} by \texttt{measure.py}. The video itself is not committed, so four of the five rows cannot be re-measured from the repository alone.}
+\label{fig:kr}
+\end{figure}
+
+\clearpage
+\section{Limitations and threats to validity}\label{sec:limits}
+\paragraph{What is simulated, measured, or neither.} Every estimator and controller result is a simulation of a kinematic bicycle on a synthetic road. The only measurement from the physical world is the image statistics of the Korean footage, and it sets a label, not a noise value. Every budget number is arithmetic on a configuration divided by an assumed MFU; no hardware benchmark anchors it. The context for the production system comes from secondary reports of public statements~\cite{s1,s2,s3,s4}.
+
+\paragraph{Not implemented.} There is no safety-gate firmware, no driver-override input, no supervisory state machine, no connected sensor, no actuator interface, no trained model, no renderer and no rendered demo. The requirement for driver override is itself undecided in the design documents (an assist fade over 0.3~s in one, zero torque within 20~ms in another). The lidar landmark update exists in the filter but no scene exercises it. The longitudinal controller is exercised only lightly, because the tracking scene starts at the target speed.
+
+\paragraph{Single seeds.} Each scene is one seeded run. The calibrated closed loop ends \val{loop.s4h15.absfinal}~m off with seed 4 and \val{loop.cal6.absfinal}~m off with seed 6: the outcome depends on the seed, and a single run neither supports nor refutes a rate. A seed sweep with confidence intervals is the obvious next experiment and is not reported here.
+
+\paragraph{Model fidelity.} The plant has no tyre model beyond a lateral-acceleration clamp, no load transfer and no actuator dynamics beyond a 0.15~s lag. The process noise is applied per step, not scaled with $\Delta t$. The gate is three times the textbook $\chi^2$ threshold. The position NEES of \val{est.clean.nees} against an expected 2 shows a conservative covariance, which directly affects a guard that reads that covariance. In the dual-channel scene both channels' headings diverge by tens of degrees before the GNSS cut, a filter defect we report rather than hide.
+
+\paragraph{No driver.} When the guard drops the assist, the simulated car coasts with the wheel straight. ``Leaves the road'' therefore measures the absence of a fallback, not a crash a driver would have had.
+
+\paragraph{Scope of any claim.} Nothing here supports a public-road claim. ISO~26262 and ISO~21448 processes, actuator characterisation, redundancy and type approval are out of reach for a retrofit of this kind~\cite{iso26262,iso21448}, and Korean road law restricts video the driver can see while driving~\cite{rtl49}.
+
+\section{Conclusion}
+A legacy car can carry a generated display if the design separates what it can know from what it can do. The display is a cost problem, solved by baking the static world and generating a small dynamic layer. The assistant is a filtering problem, and in simulation its closed loop is limited by when its health guard lets it act; a better heading source did not help, and a disagreement monitor alarmed before the fault it was built for. The component worth taking further is a controller whose authority is a function of its estimator's covariance. Actuation remains the line a retrofit cannot cross by software alone; making that line a hardware property is proposed here and not built.
+
+\appendix
+\section{Reproducibility}\label{app:repro}
+All results come from Node.js 22 or newer with no dependencies. The figures, tables and every number in this paper were generated by the commands below at the commit that adds this paper (base commit \texttt{1f0b9ea}; source hash \texttt{\val{srchash}} over \texttt{tools/\{sim,ekf,control,lanemodel,budget\}.mjs} and \texttt{configs/*.json}).
+\begin{verbatim}
+git clone https://github.com/ashmoonori-afk/legacy-reality-view.git
+cd legacy-reality-view
+node tools/check.mjs          # syntax, tests, simulator, gates, budgets, paper check
+node tools/sim.mjs            # the seven scenes as text
+node tools/figures.mjs        # writes paper/numbers.tex and paper/data/*.csv
+node tools/paper-check.mjs    # regenerates into a temp dir, diffs, scans paper.tex
+sh paper/build.sh             # tectonic -> paper/legacy-reality-view.pdf
+\end{verbatim}
+\texttt{tools/paper-check.mjs} fails if the regenerated values or data differ from the committed ones, if \texttt{paper.tex} uses an undefined value, if any generated non-integer value appears in \texttt{paper.tex} as a typed literal instead of through \verb|\val|, or (when \texttt{pdftotext} is available) if the PDF does not contain the current source hash.
+
+\begin{thebibliography}{99}\small
+\bibitem{s1} Locsic, ``Tesla FSD v15 Reality View: A Technical Breakdown,'' 24 Nov.\ 2026. \url{https://locsic.com/thinking/fsd-v15-reality-view/} (secondary report).
+\bibitem{s2} R.~Cheng, ``No Game Engine: Taking Apart Tesla's Reality View.'' \url{https://rancheng.github.io/no-game-engine/} (secondary report).
+\bibitem{s3} Electrek, ``Tesla FSD v15 is AI4's last shot as Musk reveals how little compute is left,'' 23 Nov.\ 2026. \url{https://electrek.co/2026/11/23/tesla-fsd-v15-ai4-last-shot-compute-limit/} (news analysis).
+\bibitem{s4} Wccftech, ``Tesla is running a 1-billion-parameter AI model inside its cars to generate real-time visuals at 36 FPS.'' \url{https://wccftech.com/tesla-is-running-a-1-billion-parameter-ai-model-inside-its-cars-to-generate-real-time-visuals-at-36-fps/} (secondary report).
+\bibitem{meanflow} Z.~Geng, M.~Deng, X.~Bai, J.~Z.~Kolter, K.~He, ``Mean Flows for One-step Generative Modeling,'' arXiv:2505.13447, 2025.
+\bibitem{vaswani} A.~Vaswani, N.~Shazeer, N.~Parmar, J.~Uszkoreit, L.~Jones, A.~N.~Gomez, {\L}.~Kaiser, I.~Polosukhin, ``Attention Is All You Need,'' in \emph{Advances in Neural Information Processing Systems 30}, 2017.
+\bibitem{dit} W.~Peebles, S.~Xie, ``Scalable Diffusion Models with Transformers,'' in \emph{Proc.\ IEEE/CVF International Conference on Computer Vision (ICCV)}, 2023, pp.~4195--4205.
+\bibitem{kerbl3dgs} B.~Kerbl, G.~Kopanas, T.~Leimk\"uhler, G.~Drettakis, ``3D Gaussian Splatting for Real-Time Radiance Field Rendering,'' \emph{ACM Transactions on Graphics}, vol.~42, no.~4, 2023.
+\bibitem{dinov2} M.~Oquab et al., ``DINOv2: Learning Robust Visual Features without Supervision,'' \emph{Transactions on Machine Learning Research}, 2024; arXiv:2304.07193.
+\bibitem{kalman1960} R.~E.~Kalman, ``A New Approach to Linear Filtering and Prediction Problems,'' \emph{Journal of Basic Engineering}, vol.~82, no.~1, pp.~35--45, 1960.
+\bibitem{barshalom2001} Y.~Bar-Shalom, X.~R.~Li, T.~Kirubarajan, \emph{Estimation with Applications to Tracking and Navigation}. New York: Wiley, 2001.
+\bibitem{groves2013} P.~D.~Groves, \emph{Principles of GNSS, Inertial, and Multisensor Integrated Navigation Systems}, 2nd ed. Boston: Artech House, 2013.
+\bibitem{thrun2005} S.~Thrun, W.~Burgard, D.~Fox, \emph{Probabilistic Robotics}. Cambridge, MA: MIT Press, 2005.
+\bibitem{openpilot} comma.ai, \emph{openpilot}, MIT licence. \url{https://github.com/commaai/openpilot} (read at master, 8 Dec.\ 2026; unpinned).
+\bibitem{panda} comma.ai, \emph{panda}, MIT licence. \url{https://github.com/commaai/panda} (read at master, 8 Dec.\ 2026; unpinned).
+\bibitem{hoffmann2007} G.~M.~Hoffmann, C.~J.~Tomlin, M.~Montemerlo, S.~Thrun, ``Autonomous Automobile Trajectory Tracking for Off-Road Driving: Controller Design, Experimental Validation and Racing,'' in \emph{Proc.\ American Control Conference}, 2007, pp.~2296--2301.
+\bibitem{thrun2006stanley} S.~Thrun et al., ``Stanley: The Robot that Won the DARPA Grand Challenge,'' \emph{Journal of Field Robotics}, vol.~23, no.~9, pp.~661--692, 2006.
+\bibitem{coulter1992} R.~C.~Coulter, ``Implementation of the Pure Pursuit Path Tracking Algorithm,'' Carnegie Mellon University, Tech.\ Rep.\ CMU-RI-TR-92-01, 1992.
+\bibitem{snider2009} J.~M.~Snider, ``Automatic Steering Methods for Autonomous Automobile Path Tracking,'' Carnegie Mellon University, Tech.\ Rep.\ CMU-RI-TR-09-08, 2009.
+\bibitem{rajamani2012} R.~Rajamani, \emph{Vehicle Dynamics and Control}, 2nd ed. New York: Springer, 2012.
+\bibitem{iso26262} ISO 26262:2018, \emph{Road vehicles --- Functional safety}. International Organization for Standardization, 2018.
+\bibitem{iso21448} ISO 21448:2022, \emph{Road vehicles --- Safety of the intended functionality}. International Organization for Standardization, 2022. \url{https://www.iso.org/standard/77490.html}
+\bibitem{rtl49} Road Traffic Act (Republic of Korea), Article 49. \url{https://www.law.go.kr/\%EB\%B2\%95\%EB\%A0\%B9/\%EB\%8F\%84\%EB\%A1\%9C\%EA\%B5\%90\%ED\%86\%B5\%EB\%B2\%95}
+\bibitem{wonju} Onboard road-driving video, Wonju, 16 Apr.\ 2020, Wikimedia Commons, CC0. \url{https://commons.wikimedia.org/wiki/File:2020-04-16_\%EC\%9B\%90\%EC\%A3\%BC\%EC\%8B\%9C_\%EB\%8F\%84\%EB\%A1\%9C\%EC\%A3\%BC\%ED\%96\%89.webm}
+\end{thebibliography}
+\end{document}

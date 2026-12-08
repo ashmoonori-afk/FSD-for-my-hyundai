@@ -74,7 +74,7 @@ export function resample(points, step) {
 }
 
 /** Drive the truth along the path exactly, feeding every sensor to the filter. */
-export function runEstimator({ seed = 7, v = 15, seconds = 40, dt = 0.02, outliersAt = [10, 20, 30], trace = false, gyroBias = 0.02, visionDeg = 3 } = {}) {
+export function runEstimator({ seed = 7, v = 15, seconds = 40, dt = 0.02, outliersAt = [10, 20, 30], trace = false, gyroBias = 0.02, visionDeg = 3, onStep = null } = {}) {
   const r = rng(seed);
   const path = roadPath();
   let s = 0;                       // arc length along the sampled path
@@ -93,10 +93,12 @@ export function runEstimator({ seed = 7, v = 15, seconds = 40, dt = 0.02, outlie
   let rejects = 0, injected = 0;
   const jumps = [];
   let yawPrev = null;
+  let fix = null;
 
   const steps = Math.round(seconds / dt);
   for (let k = 0; k < steps; k++) {
     const t = k * dt;
+    fix = null;
     // truth advances along the path by v·dt
     s = Math.min(path.length - 2, s + (v * dt) / 1.0);
     const i = Math.floor(s);
@@ -118,6 +120,7 @@ export function runEstimator({ seed = 7, v = 15, seconds = 40, dt = 0.02, outlie
       if (injected < outliersAt.length && t >= outliersAt[injected]) { jump = 40; injected += 1; }
       const zx = truth.x + gauss(r) * 1.5 + jump;
       const zy = truth.y + gauss(r) * 1.5 - jump;
+      fix = { x: zx, y: zy, jump: jump !== 0 };
       let res;
       if (!initialised) {
         // Start the filter from its first fix instead of from (0,0): a filter that starts 4 m off
@@ -140,6 +143,7 @@ export function runEstimator({ seed = 7, v = 15, seconds = 40, dt = 0.02, outlie
     // Score the estimate at time t against the truth at time t, before predicting to t + dt.
     const dx = ekf.x[0] - truth.x, dy = ekf.x[1] - truth.y;
     if (injected === 0) { ekfSq += dx * dx + dy * dy; ekfN += 1; }
+    onStep?.({ t, truth, est: { x: ekf.x[0], y: ekf.x[1] }, fix, sigma: ekf.positionSigma() });
 
     if (t > 2) {
       const S = [[ekf.P[0][0], ekf.P[0][1]], [ekf.P[1][0], ekf.P[1][1]]];
@@ -244,7 +248,7 @@ export function runAeb({ seed = 11, vEgo = 20, vLead = 12, gap = 45, leadBrakeAt
  * if the filter is unhealthy (sigma_pos >= 1.5 m) the assist drops to zero rather than steering on a
  * guess, and the simulated car then coasts with the wheel straight (there is no driver model).
  */
-export function runClosedLoop({ seed = 5, vTarget = 10, seconds = 40, dt = 0.02, offset = 1.0, k = 0.5, gyroBias = 0.02, visionDeg = 3 } = {}) {
+export function runClosedLoop({ seed = 5, vTarget = 10, seconds = 40, dt = 0.02, offset = 1.0, k = 0.5, gyroBias = 0.02, visionDeg = 3, onStep = null } = {}) {
   const r = rng(seed);
   const path = roadPath();
   let truth = { x: 0, y: offset, yaw: 0, v: vTarget };
@@ -279,6 +283,7 @@ export function runClosedLoop({ seed = 5, vTarget = 10, seconds = 40, dt = 0.02,
     const trueCross = stanley(truth, path, P).crossTrack;
     if (t > 5) maxAfter5 = Math.max(maxAfter5, Math.abs(trueCross));
     maxAll = Math.max(maxAll, Math.abs(trueCross));
+    onStep?.({ t, truth, crossTrack: trueCross, sigma: ekf.positionSigma(), healthy });
 
     deltaApplied += ((lat.delta - deltaApplied) * dt) / 0.15;
     const prevYaw = truth.yaw;
@@ -308,7 +313,7 @@ export function runClosedLoop({ seed = 5, vTarget = 10, seconds = 40, dt = 0.02,
  * checks is a fault: the assist is inhibited, the channel with the smaller sigma is kept, and the
  * event is stamped. Fault injection: channel A loses GNSS at t = 15 s.
  */
-export function runDualChannel({ seed = 9, v = 12, seconds = 30, dt = 0.02, gnssOutAt = 15, offset = 1.5 } = {}) {
+export function runDualChannel({ seed = 9, v = 12, seconds = 30, dt = 0.02, gnssOutAt = 15, offset = 1.5, onStep = null } = {}) {
   const r = rng(seed);
   const path = roadPath();
   let truth = { x: 0, y: offset, yaw: 0, v };
@@ -366,7 +371,9 @@ export function runDualChannel({ seed = 9, v = 12, seconds = 30, dt = 0.02, gnss
         used = t - lastFixA > 2 ? "B" : "A";
       }
       if (faultAt !== null) inhibited += 1;
+      onStep?.({ t, monitor: { dpos, dyaw, stale, bad, count: disagreement, faultAt } });
     }
+    onStep?.({ t, errA: Math.hypot(A.x[0] - truth.x, A.x[1] - truth.y), errB: Math.hypot(B.x[0] - truth.x, B.x[1] - truth.y), sigmaA: A.positionSigma(), sigmaB: B.positionSigma(), yawErrA: wrapAngle(A.x[2] - truth.yaw), yawErrB: wrapAngle(B.x[2] - truth.yaw) });
 
     // ---- control from the selected channel (or none while disagreeing)
     const src = faultAt === null ? A : (used === "A" ? A : B);
