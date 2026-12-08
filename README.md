@@ -108,13 +108,18 @@ Read this list before anything else in the repository:
 ## Layout
 
 ```
-docs/            00 scope, 01 research, 02 limits, 03 architecture, 04 BOM,
-                 05 software, 06 safety/legal, 07 roadmap
-research/        claims.md (claim ledger), sources.md (S1-S15), snapshots/
-configs/         budget inputs: base, thor, native-panel, invalid
-tools/           budget.mjs, verify.mjs, linkcheck.mjs
-evidence/        captured output of every command quoted in docs/
-diagrams/        architecture and pipeline SVGs
+docs/            00 scope      01 research   02 limits     03 architecture   04 BOM
+                 05 software   06 safety     07 roadmap    08 fusion         09 control
+                 10 actuation  11 connectivity  12 FSD readiness  13 sensor limits
+paper/           lrv.md — the system as a working paper
+research/        claims.md, sources.md (S1-S15), standards.md (R1-R9),
+                 open-source.md (O1-O17), driving-assistant.md, snapshots/
+configs/         legacy-base.json, legacy-thor.json, panel-native.json,
+                 generation-2k.json, analysis-2k.json, analysis-2k-coarse.json, bad.json
+tools/           budget.mjs, ekf.mjs, control.mjs, lanemodel.mjs, sim.mjs, test.mjs,
+                 check.mjs, verify.mjs, linkcheck.mjs, limits-check.cjs
+evidence/        captured output of every command quoted in docs/, plus kr-cam/
+diagrams/        architecture and latency SVGs
 ```
 ## License
 

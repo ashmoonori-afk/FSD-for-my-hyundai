@@ -1,7 +1,7 @@
 scene 1 — estimator: truth on the road, noisy sensors
-  clean run: GNSS-only RMSE 2.193 m -> fused 2.516 m (0.87x)
-  with 3 x 56 m GNSS jumps: 3 injected, 59 updates rejected, fused RMSE on the clean stretch 1.144 m
-  calibrated IMU (0.005 rad/s) + 1.5° heading: fused RMSE 1.937 m (1.13x GNSS), 60 rejected
+  clean run: GNSS-only RMSE 2.193 m -> fused 1.159 m (1.89x)
+  with 3 x 56 m GNSS jumps: 3 injected, 54 updates rejected, fused RMSE on the clean stretch 0.818 m
+  calibrated IMU (0.005 rad/s) + 1.5° heading: fused RMSE 1.013 m (2.16x GNSS), 54 rejected
 
 scene 2 — tracking: Stanley on the true pose, tyre-limited plant
   start 2 m off the path
@@ -12,13 +12,13 @@ scene 3 — AEB: 20 m/s toward a lead at 12 m/s, 45 m gap, lead brakes at 3 m/s�
   brake request at 0.18 s, minimum gap 1.4 m, collisions 0
 
 scene 4 — E5 closed loop: EKF -> Stanley, 10 m/s
-  max cross-track after 5 s 2.943 m, final 1.95 m
-  assist active 97.5 % of steps, inhibited 2.5 %, final sigma 0.692 m
-  calibrated sensors (0.005 rad/s, 1.5°): max after 5 s 1.818 m, final 0.01 m
+  max cross-track after 5 s 1.307 m, final 0.298 m
+  assist active 92.5 % of steps, inhibited 7.5 %, final sigma 0.854 m
+  calibrated sensors (0.005 rad/s, 1.5°): max after 5 s 1.387 m, final -0.323 m
 
 scene 5 — A3 dual channel, GNSS lost at 15 s
-  detected 18 s (lag 3 s), kept channel B, max separation 3.14 m
-  final error A 4.97 m, B 1.6 m, assist inhibited on 24 monitor ticks
+  detected 18 s (lag 3 s), kept channel B, max separation 1.27 m
+  final error A 0.76 m, B 0.26 m, assist inhibited on 24 monitor ticks
 
 scene 6 — temporal lane model, open loop
   raw frame heading error 4.49° -> filtered 0.75° (5.97x), output sigma 0.93°

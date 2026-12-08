@@ -10,7 +10,7 @@ that openpilot uses (O9) plus lidar landmarks, which openpilot does not have (de
 ## 1. State
 
 ```
-x = [ px, py, yaw, v, r, b ]ᵀ
+x = [ px, py, yaw, v, r, bg, ba ]ᵀ
 ```
 
 | symbol | meaning | unit |
@@ -19,11 +19,13 @@ x = [ px, py, yaw, v, r, b ]ᵀ
 | yaw | heading, clockwise from east | rad |
 | v | longitudinal speed at the rear axle | m/s |
 | r | yaw rate | rad/s |
-| b | accelerometer bias along the body x axis | m/s² |
+| bg | gyro bias | rad/s |
+| ba | accelerometer bias along the body x axis | m/s² |
 
-Six states, because six is the smallest set that closes the loops this project actually closes:
-position for the map and the display, heading for lateral control, speed for longitudinal control,
-yaw rate to fuse the gyro, and one bias because a cheap IMU without one drifts within seconds.
+Seven states. Six would be enough if the IMU were calibrated; it is not, and an unmodelled gyro bias
+is indistinguishable from a real yaw rate once it is inside `r`. The seventh state separates them.
+Position for the map and the display, heading for lateral control, speed for longitudinal control,
+yaw rate to fuse the gyro, one bias per inertial axis because that is what a cheap IMU actually has.
 
 ## 2. Motion model (predict) — design parameters
 
@@ -44,12 +46,13 @@ IMU is unavailable.
 Jacobian `F = ∂f/∂x`:
 
 ```
-F = [ 1  0  −v·sin(yaw)·dt  cos(yaw)·dt  0   0 ]
-    [ 0  1   v·cos(yaw)·dt  sin(yaw)·dt  0   0 ]
-    [ 0  0        1              0       dt  0 ]
-    [ 0  0        0              1       0  −dt ]
-    [ 0  0        0              0       1   0 ]
-    [ 0  0        0              0       0   1 ]
+F = [ 1  0  −v·sin(yaw)·dt  cos(yaw)·dt  0   0   0 ]
+    [ 0  1   v·cos(yaw)·dt  sin(yaw)·dt  0   0   0 ]
+    [ 0  0        1              0       dt −dt  0 ]
+    [ 0  0        0              1       0   0  −dt ]
+    [ 0  0        0              0       1   0   0 ]
+    [ 0  0        0              0       0   1   0 ]
+    [ 0  0        0              0       0   0   1 ]
 ```
 
 Process noise `Q` is diagonal: position `0.02²`, heading `(0.05°)²`, speed `0.05²`, yaw rate
@@ -75,6 +78,21 @@ d² = νᵀ · S⁻¹ · ν,      S = H·P·Hᵀ + R
 is compared with the χ² threshold for the measurement's dimension (5.99 for 2-DoF at 95 %). A
 measurement beyond the gate is **rejected and counted**, not clamped. Vision outliers are the reason:
 a single bad lane fit that is averaged in will drag the state for ten seconds.
+
+### Lever arm
+
+The motion model is written at the rear axle, but the GNSS antenna and the lidar sit somewhere else.
+A rotation of the vehicle moves those sensors by `ω × l_sensor`, so the observation model needs
+
+```
+p_sensor = p_rear + R(yaw)·l_sensor
+v_sensor = v_rear + R(yaw)·(ω × l_sensor)
+```
+
+Without it, every turn injects a heading-correlated position error of `|l|·ω` per second — for a 1 m
+lever arm at 0.1 rad/s that is 0.1 m/s, which looks exactly like a scale error in the wheel speed.
+`tools/ekf.mjs` currently ignores it; the term is in the model here so the next version has to
+decide, not discover.
 
 ## 4. Why one filter and not five
 

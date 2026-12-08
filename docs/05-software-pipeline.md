@@ -14,7 +14,7 @@ a health record; the supervisor reads them.
 | `preprocess` | frames | undistorted, resized tiles | 15 Hz | 4 ms |
 | `encode` | tiles | 2,688 tokens → 256 compressed tokens | 15 Hz | 3.3 ms |
 | `plan` | ego state, map, driver tap | target pose and path (proposal only) | 10 Hz | 5 ms |
-| `render` | tokens, previous frame, pose | 8-frame chunk at 512×288 | 24 fps equivalent | 77 ms per chunk |
+| `render` | tokens, previous frame, pose | 8-frame chunk at 512×288 | 24 fps equivalent | 31 ms per chunk (base config; the 77 ms figure predates splitting the decoder out of the chunk) |
 | `decode` | latent chunk | RGB chunk | 24 fps | 5.8 ms |
 | `compose` | chunk, baked tiles, overlay | 1280×720 frame | 24-60 Hz | 4-6 ms |
 | `supervise` | health records | ladder state | 5 Hz | < 1 ms |

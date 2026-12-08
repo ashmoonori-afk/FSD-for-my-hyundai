@@ -32,7 +32,7 @@ Written down before the experiments so the result cannot be rationalised afterwa
 
 - **F1** If E1 lands more than 2× outside the band in the slow direction, the 60 W class is out and
   the design moves to Thor with its cooling problem (`02-limits.md` L13).
-- **F2** If E6 cannot beat the last-frame copy once pseudo-GT is added, the generated layer is not
+- **F2** If E7 cannot beat the last-frame copy once pseudo-GT is added, the generated layer is not
   earning its budget; the product becomes baked geometry + overlay, and generation is dropped.
 - **F3** If E7 collapses before 30 s, the autoregressive seed needs a hard reset from a reconstructed
   frame, and the chunk length drops.

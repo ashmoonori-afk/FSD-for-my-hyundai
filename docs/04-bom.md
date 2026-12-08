@@ -37,7 +37,7 @@ Requirements, not measurements; the acceptance test below is where the measureme
 | DC-DC | A | 12 V → 19 V (or module-native), ≥ 200 W continuous, ≥ 90 % efficient, wide input 9-16 V | load test at 80 % for 1 h in a 60 °C chamber |
 | fuse and holder | A | 15 A blade, ignition-switched | pull 20 A and confirm the fuse opens first |
 | reverse-polarity and load-dump protection | A | ISO 7637-2 pulse 5a/5b survival | bench pulse test or a documented module rating |
-| low-voltage cut | A | disconnect at 11.8 V, re-connect at 12.4 V | simulate a weak battery and confirm the boot sequence |
+| low-voltage cut | A | disconnect at 11.8 V, re-connect at 12.4 V, **with a 3-5 s debounce or a hold-up capacitor**: cranking drops to 8-9 V for a few hundred ms in winter, and an undebounced cut would power-cycle the box and corrupt the NVMe ring buffer at every start | simulate a weak battery and confirm the boot sequence |
 | standby path | A | < 0.5 W at rest | measure at the battery terminal with a clamp meter |
 
 ## Display

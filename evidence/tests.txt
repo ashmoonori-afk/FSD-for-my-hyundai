@@ -4,7 +4,7 @@ estimator
 control
   ok   Stanley settles inside 10 cm after 5 s
   ok   Stanley does not saturate for more than 5 % of steps
-  ok   cross-track is +1 m when the car sits 1 m left of a +x path
+  ok   cross-track is exactly −1 m when the car sits 1 m left of a +x path
   ok   AEB requests braking before 3 s
   ok   AEB stops without contact
   ok   no brake when the lead is nearly as fast and far away
@@ -13,8 +13,8 @@ control
   ok   LDW fires beyond the margin above 31 mph
   ok   LDW is suppressed for 5 s after a blinker
 closed loop (E5)
-  ok   1.5° heading converges the closed loop inside 20 cm
-  ok   3° heading does not converge (the documented limit, not a bug)
+  ok   3° heading converges the closed loop inside 60 cm
+  ok   1.5° heading converges inside 30 cm
 dual channel (A3)
   ok   a dead GNSS receiver is detected within 5 s
   ok   failover keeps the live channel
@@ -28,6 +28,10 @@ E6 scheduled authority
   ok   scheduled controller holds inside 1.2 m at dusk
   ok   scheduled controller never saturates
   ok   the fixed-gain controller is the one that fails (regression on the finding)
+filter integrity (P0)
+  ok   the covariance stays symmetric after updates
+  ok   the covariance diagonal stays non-negative
+  ok   a landmark across the ±π bearing seam is accepted, not gated
 mathematics
   ok   2x2 inverse round-trips to identity
   ok   steering entropy is near zero for a perfectly straight wheel

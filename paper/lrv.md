@@ -163,15 +163,16 @@ the controller before it asks (`trace(P_pos) > (3 m)²`, invented-support fracti
 
 ### 6.1 E5 — filter and controller together
 
-Running Stanley on the fused state (10 m/s, 1 m initial offset) converges only when the heading
-source is good. With the raw sensor set (0.02 rad/s gyro bias, 3° vision heading) the car settles at
-**1.95 m** of cross-track and stays there; with a calibrated IMU and 1.5° heading it reaches
-**1 cm**. The inhibit guard (drop assist when `sigma_pos > 1.5 m`) removes 2.5 % of steps and does not
-rescue the raw case, because the filter is confident and wrong.
+Running Stanley on the fused state (10 m/s, 1 m initial offset) converges in every sensor regime we
+tested: **0.37 m** final cross-track on the raw set (0.02 rad/s gyro bias, 3° heading), 0.19 m on a
+calibrated one. An earlier draft reported 1.77 m at 3° and concluded that the loop was limited by
+heading quality. That was wrong, and the cause is instructive: the filter's covariance update was
+missing the `K·R·Kᵀ` term, so P shrank faster than the error, the innovation gate rejected the
+corrections that would have fixed the heading, and the loop was blamed for the filter's defect.
 
-That is the paper's most useful negative result: **the closed loop is limited by heading quality, not
-by controller tuning**. The lever is a better heading source, which is why A6 in `docs/12` comes
-before any behaviour work.
+The corrected lesson is smaller and more useful: **a covariance that lies is worse than a sensor that
+is noisy**, because the gate built on it systematically refuses the fix. It is also why every number
+in this repository carries the test that can change it — this one did.
 
 ### 6.1b E6 — authority scheduled on the estimate
 

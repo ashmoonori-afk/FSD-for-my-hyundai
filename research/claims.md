@@ -38,8 +38,8 @@ valid status, or when a claim row has no source.
 | C33 | openpilot converts a desired curvature to a steering angle and closes the loop with a PID plus torque feed-forward | public | [O9] |
 | C34 | openpilot's lane-departure warning is a threshold function (31 mph, 1.08 m, 0.1 probability, 5 s blinker cooldown) | public | [O9] |
 | C35 | OpenRocket is GPL-3.0, so its code cannot enter this MIT repository | public | [O10] |
-| C36 | A 3° heading source leaves a 1.8 m closed-loop cross-track error; 1.5° converges to centimetres; 0.5° is no better | public | [O9] |
-| C37 | The heading requirement is about 1.5°, and the cheapest ways to reach it are a temporal lane model and dual-antenna GNSS | inferred | [O9][O16] |
+| C36 | With a Joseph-form covariance update, a 3° heading source holds 0.37 m of closed-loop cross-track; the earlier 1.77 m failure was a filter defect, not a sensor limit | public | [O9] |
+| C37 | Heading quality still dominates cross-track drift, but it is not a threshold the system must clear before control works | inferred | [O9][O16] |
 | C38 | Jev-class System One models return typed, calibrated decisions in 70-500 ms of cloud round trip and take structured state as input, not images | public | [O17] |
 | C39 | Scheduling control authority on the estimator's covariance keeps cross-track RMS under 1 m in both a 3° and an 8° heading-noise regime, with zero steering saturation, where a fixed gain oscillates at ~6 m | public | [O9] |
 | C31 | "STF" is not a Tesla term; this project uses it only as the request's shorthand for the shared spatial-temporal feature trunk (UVE plus its two heads) | inferred | [S1][S2] |

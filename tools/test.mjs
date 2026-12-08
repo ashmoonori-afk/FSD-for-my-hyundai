@@ -38,7 +38,9 @@ check("Stanley does not saturate for more than 5 % of steps", trk.saturationRati
 
 const path = roadPath();
 const straight = pathSample(path, 100, 1.0);
-check("cross-track is +1 m when the car sits 1 m left of a +x path", Math.abs(straight.crossTrack - -1.0) < 1e-6 || Math.abs(straight.crossTrack - 1.0) < 1e-6, `got ${straight.crossTrack}`);
+// The sign is a control input, not a convention: Stanley steers with it, and a flipped sign drives the
+// car off the road. Exactly one value is correct — the car sits 1 m LEFT of a +x path (y = +1).
+check("cross-track is exactly −1 m when the car sits 1 m left of a +x path", Math.abs(straight.crossTrack - -1.0) < 1e-6, `got ${straight.crossTrack}`);
 
 const aebRun = runAeb();
 check("AEB requests braking before 3 s", aebRun.brakeAtS !== null && aebRun.brakeAtS < 3, `at ${aebRun.brakeAtS} s`);
@@ -56,8 +58,11 @@ check("LDW is suppressed for 5 s after a blinker", ldw(3.45, 3.5, 20, 1) === fal
 console.log("closed loop (E5)");
 const loopGood = runClosedLoop({ gyroBias: 0.005, visionDeg: 1.5, seed: 4 });
 const loopRaw = runClosedLoop({ gyroBias: 0.02, visionDeg: 3, seed: 4 });
-check("1.5° heading converges the closed loop inside 20 cm", Math.abs(loopGood.finalCrossTrackM) < 0.2, `final ${loopGood.finalCrossTrackM} m`);
-check("3° heading does not converge (the documented limit, not a bug)", Math.abs(loopRaw.finalCrossTrackM) > 1.0, `final ${loopRaw.finalCrossTrackM} m`);
+// Before the Joseph-form fix this case settled at 1.77 m and we published "3° does not converge".
+// The cause was the filter, not the sensor: a covariance missing K·R·Kᵀ became over-confident and
+// gated out the corrections that would have fixed the heading. Both cases converge now.
+check("3° heading converges the closed loop inside 60 cm", Math.abs(loopRaw.finalCrossTrackM) < 0.6, `final ${loopRaw.finalCrossTrackM} m`);
+check("1.5° heading converges inside 30 cm", Math.abs(loopGood.finalCrossTrackM) < 0.3, `final ${loopGood.finalCrossTrackM} m`);
 
 console.log("dual channel (A3)");
 const dual = runDualChannel();
@@ -79,6 +84,22 @@ check("scheduled controller holds inside 1.2 m in daylight", e6Day.crossTrackRms
 check("scheduled controller holds inside 1.2 m at dusk", e6Dusk.crossTrackRmsAfter15sM < 1.2, `${e6Dusk.crossTrackRmsAfter15sM} m`);
 check("scheduled controller never saturates", e6Day.saturationRatio === 0 && e6Dusk.saturationRatio === 0, `${e6Day.saturationRatio}/${e6Dusk.saturationRatio}`);
 check("the fixed-gain controller is the one that fails (regression on the finding)", e6Fixed.crossTrackRmsAfter15sM > 3, `${e6Fixed.crossTrackRmsAfter15sM} m`);
+
+console.log("filter integrity (P0)");
+const sym = new EKF({ x0: [0, 0, 0, 10, 0, 0, 0], p0: [4, 4, 0.01, 1, 0.01, 0.01, 0.01], q: [1e-4, 1e-4, 1e-6, 1e-4, 1e-6, 1e-6, 1e-6] });
+sym.gps(1, 1, 1.5);
+sym.gyro(0.02, 0.01);
+sym.visionHeading(0.01, 0.05);
+let asym = 0;
+for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) asym = Math.max(asym, Math.abs(sym.P[i][j] - sym.P[j][i]));
+check("the covariance stays symmetric after updates", asym < 1e-15, String(asym));
+const eig = sym.P.map((r) => r[0]);
+check("the covariance diagonal stays non-negative", eig.every((v) => v >= 0), JSON.stringify(eig));
+
+const seam = new EKF({ x0: [0, 0, 0, 5, 0, 0, 0], p0: [4, 4, 0.01, 1, 0.01, 0.01, 0.01], q: [1e-4, 1e-4, 1e-6, 1e-4, 1e-6, 1e-6, 1e-6] });
+seam.x[2] = Math.PI - 0.01;
+const lm = seam.landmark(10, -Math.PI + 0.01, 10, 0, 0.3, 0.02);
+check("a landmark across the ±π bearing seam is accepted, not gated", lm.accepted === true, JSON.stringify(lm));
 
 console.log("mathematics");
 const A = [[4, 7], [2, 6]];

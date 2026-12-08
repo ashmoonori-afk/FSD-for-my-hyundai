@@ -100,7 +100,7 @@ the table is the exposure period, which comes from the camera's own frame rate.
 
 Two numbers, not one:
 
-- **Pipeline latency 157 ms** — the time from the newest camera frame used to the photons for the
+- **Pipeline latency 114 ms** (this table) — the time from the newest camera frame used to the photons for the
   newest frame of the chunk.
 - **Information age ~300 ms mean, ~450 ms worst** — because with per-frame conditioning a frame
   waits in a chunk until the chunk is played. That contract is an assumption of this design, not a

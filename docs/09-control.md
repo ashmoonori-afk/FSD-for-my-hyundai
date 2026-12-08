@@ -41,6 +41,23 @@ Steering wheel command:
 torque ≈ k_t · θ_sw  (a steer-by-wire harness accepts θ; a torque harness accepts the torque)
 ```
 
+## 1a. When the estimate is bad, the controller takes less authority — evidence/sim.txt scene 7
+
+A fixed gain cannot know that its input got worse. E6 found that it oscillates at ~6 m when the lane
+estimate is noisy, and that the fix is a controller whose bandwidth is a function of the estimator's
+own covariance (`docs/13` §2a):
+
+```
+rms       = hypot(σ_lat/0.3 m, σ_ψ/2°) / √2
+authority = min(0.7, 1/(1 + rms²))
+L_d       = max(12, 2·v) · (1 + rms)
+δ         = clamp( atan(L·2·sin(atan2(e, L_d))/L_d) · authority )
+```
+
+The 0.7 cap is empirical: full-authority pursuit oscillates against the 0.15 s actuator in the
+simulated plant. Measured over 40 s: 0.92 m RMS in daylight noise and 0.53 m at dusk, with zero
+saturation, against 6.43 m and 48 % saturation for the fixed gain.
+
 ## 2. Longitudinal: PID around a feed-forward — design parameters
 
 ```
@@ -55,14 +72,14 @@ The integral term is frozen when the driver is braking, when the brakes are hot 
 temperature above 400 °C), or when `a_cmd` is saturated for more than 0.5 s — the same reasoning
 openpilot applies to its steering integrator (O9).
 
-## 3. Where the assistant is allowed to act
+## 3. Where the assistant is allowed to act — design parameters
 
 | state | lateral | longitudinal |
 |---|---|---|
 | `OFF` | no command | no command |
 | `READY` | estimator healthy, driver hands on | lead tracked |
 | `ACTIVE` | speed > 5 m/s, lane confidence > 0.5 | cruise set, no override |
-| `OVERRIDE` | driver torque > 2 N·m → assist fades over 0.3 s | brake pressed → immediate |
+| `OVERRIDE` | driver torque > 2 N·m → command **zeroed in ≤ 20 ms (one frame)** | brake pressed → immediate |
 | `FAULT` | command zeroed in one frame | command zeroed, hazard request |
 
 The 5 m/s floor is openpilot's (`latcontrol_pid.py` freezes its integrator below 5), reused because the

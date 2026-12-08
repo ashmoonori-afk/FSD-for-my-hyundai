@@ -18,6 +18,7 @@ export const DEFAULT_PARAMS = {
   kp: 0.9, ki: 0.12, kd: 0.05,
   accelMin: -4.0, accelMax: 2.0,
   jerkMax: 3.0,
+  headwayTime: 1.2,         // s, longitudinal feed-forward horizon
   ttcWarn: 2.5,             // s
   ttcBrake: 1.6,            // s
   standstillGap: 2.0,       // m
@@ -53,10 +54,17 @@ export function pathSample(points, x, y) {
   // makes the Stanley correction steer left. (docs/09-control.md §1)
   const crossTrack = (x - px) * Math.sin(heading) - (y - py) * Math.cos(heading);
 
-  const p0 = points[Math.max(0, best.i - 1)];
-  const p1 = points[best.i];
-  const p2 = points[Math.min(points.length - 1, best.i + 2)];
-  const kappa = curvature(p0, p1, p2);
+  // At the first segment p0 and p1 collapse onto the same point, which makes the Menger curvature
+  // zero for a road that is actually turning. Take the first three distinct points instead.
+  const i1 = best.i;
+  const p0 = points[Math.max(0, i1 - 1)];
+  const p1 = points[i1];
+  const p2 = points[Math.min(points.length - 1, i1 + 2)];
+  const same = p0.x === p1.x && p0.y === p1.y;
+  const use0 = same ? points[0] : p0;
+  const use1 = same ? points[1] : p1;
+  const use2 = same ? points[Math.min(points.length - 1, 2)] : p2;
+  const kappa = curvature(use0, use1, use2);
 
   return { crossTrack, heading, curvature: kappa, s: best.i + best.t, point: { x: px, y: py } };
 }
@@ -101,7 +109,9 @@ export function stanley(pose, path, params = DEFAULT_PARAMS) {
 export function longitudinal(state, target, params = DEFAULT_PARAMS, dt = 0.02) {
   const { v, vDes, aPrev = 0, integral = 0, override = false, brakeTempC = 0, saturatedFor = 0 } = state;
   const useHeadway = target?.leadSpeed != null && target?.range != null;
-  const aFf = useHeadway ? (target.leadSpeed + (target.range - params.standstillGap) / 1.2 - v) / 1.2 : 0;
+  const aFf = useHeadway
+    ? (target.leadSpeed + (target.range - params.standstillGap) / params.headwayTime - v) / params.headwayTime
+    : 0;
 
   const eV = vDes - v;
   const freeze = override || brakeTempC > 400 || saturatedFor > 0.5;

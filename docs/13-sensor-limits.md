@@ -23,19 +23,25 @@ heading blindly for 10 s, because vision heading arrives at 16 Hz and GNSS at 1 
 needs is a heading source whose **noise** is small relative to the drift it is correcting, and the
 simulation says where the knee is:
 
-| vision heading σ | gyro bias | closed-loop final cross-track |
-|---|---|---|
-| 3° | 0.02 rad/s | **1.77 m** (fails) |
-| 1.5° | 0.005 rad/s | **0.01 m** (converges) |
-| 0.5° | 0.002 rad/s | 0.19 m (no better) |
-| 0.2° | 0.001 rad/s | 0.22 m (no better) |
+| vision heading σ | gyro bias | closed-loop final cross-track (after the fix) | before the fix |
+|---|---|---|---|
+| 3° | 0.02 rad/s | **0.37 m** | 1.77 m |
+| 1.5° | 0.005 rad/s | 0.19 m | 0.01 m |
+| 0.5° | 0.002 rad/s | 0.24 m | 0.19 m |
 
-`evidence/heading-sweep.txt`
+`evidence/sim.txt`, `evidence/heading-sweep.txt`
 
-**The requirement is about 1.5°, and nothing better buys anything.** Below that, the residual is GNSS
-noise and the controller, not heading. That single number decides which upgrades are worth their cost.
+**The 1.5° requirement was an artifact.** The earlier table showed 3° failing at 1.8 m, and this
+document concluded that a ~1.5° heading source was mandatory. The P0 review found that the filter's
+covariance update was missing the `K·R·Kᵀ` term, so `P` shrank faster than the error and the gate
+rejected the corrections that would have fixed the heading. With the Joseph form in place, **3°
+converges to 0.37 m** and the difference between 3° and 0.5° is smaller than the run-to-run spread.
 
-## 2. Ways to reach 1.5°, ranked by cost per degree (design estimate)
+What survives: heading quality still matters (it is the largest single term in cross-track drift),
+but it is not a threshold this system has to clear before anything else works. What dies: the
+sensor-first ordering that the earlier version of this document argued for.
+
+## 2. Ways to reach 1.5°## 2. Ways to reach 1.5°, ranked by cost per degree (design estimate)
 
 | option | heading accuracy | rate | cost | verdict |
 |---|---|---|---|---|
