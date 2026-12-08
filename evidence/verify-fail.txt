@@ -1,0 +1,5 @@
+# negative test: an unknown source id must fail the gate
+verify: 2 problem(s)
+  - claim C01 cites unknown source S99
+  - research\claims.md cites unknown source S99
+exit=1
