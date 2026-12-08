@@ -3,8 +3,8 @@
  * Validate a shadow-mode log against docs/14-logger.md.
  *
  * Exit codes: 0 clean, 1 violations (each named with its segment and line), 2 usage error.
- * The reader is streaming: it never holds a whole segment in memory beyond one segment's body, and it
- * stops early on the first structural break with the position that broke.
+ * The reader holds one segment's text at a time, plus every record's timestamp for the whole log (the
+ * gap check needs them), so memory grows with the record count; it is not a fixed-memory reader.
  *
  * Usage: node tools/logcheck.mjs <dir> [--json]
  */
@@ -16,6 +16,8 @@ import { SCHEMA, crcOf } from "./logger.mjs";
 
 const SECRET = /(ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-[A-Za-z0-9]{20,})/;
 const ABS_PATH = /(?:[A-Za-z]:\\{1,2}Users\\{1,2}|\/home\/[a-z]|\/Users\/[A-Za-z])/;
+/** Fields a record of a known kind must carry as finite numbers before any consumer may score it. */
+const FIELDS = { gnss: ["px", "py"], wheel: ["v"], gyro: ["r"], vision: ["yaw"], lane: ["cross_track_m", "heading_rad"], lead: ["range_m", "v_rel_ms"], control: ["proposal_steer_deg", "proposal_accel"] };
 
 function fail(problems, msg) { problems.push(msg); }
 
@@ -39,6 +41,9 @@ export function check(dir) {
   }
   if (manifest.clock && !manifest.clock.source) fail(problems, "manifest.clock.source is missing");
   if (manifest.privacy && typeof manifest.privacy.storeImages !== "boolean") fail(problems, "manifest.privacy.storeImages is not a boolean");
+  const manifestText = JSON.stringify(manifest);
+  if (SECRET.test(manifestText)) fail(problems, "manifest contains a secret-shaped string");
+  if (ABS_PATH.test(manifestText)) fail(problems, "manifest contains an absolute user path");
 
   const files = readdirSync(root).filter((f) => /^seg-\d{6}\.log$/.test(f)).sort();
   if (files.length === 0) fail(problems, "no segments in the log");
@@ -96,6 +101,7 @@ export function check(dir) {
       if (typeof rec.t_src_ns === "number" && rec.t_src_ns > rec.t_mono_ns + 1e6) fail(problems, `${where}: t_src_ns is later than t_mono_ns`);
       if (typeof rec.t_wall_iso !== "string") fail(problems, `${where}: t_wall_iso missing`);
       if (typeof rec.kind !== "string") fail(problems, `${where}: kind missing`);
+      for (const k of FIELDS[rec.kind] ?? []) if (!Number.isFinite(rec[k])) fail(problems, `${where}: ${rec.kind}.${k} is not a finite number`);
 
       byKind[rec.kind] = (byKind[rec.kind] ?? 0) + 1;
       records += 1;
@@ -110,15 +116,19 @@ export function check(dir) {
   // Measure the rate over the window the segments actually cover, not the drive's full duration:
   // retention is allowed to delete the beginning, and a rate computed over a window that includes
   // deleted time would accuse a healthy logger of dropping frames.
-  const spanMs = Number.isFinite(minT) && Number.isFinite(maxT) ? maxT - minT : 0;
-  if (spanMs > 1000) {
-    for (const s of manifest.sensors ?? []) {
-      const n = byKind[s.id] ?? 0;
-      const observed = (n * 1e9) / spanMs;   // spanMs is nanoseconds; rate is per second
-      rates[s.id] = observed;
-      if (n > 10 && Math.abs(observed - s.hz) / s.hz > 0.2) {
-        fail(problems, `sensor ${s.id}: declared ${s.hz} Hz, observed ${observed.toFixed(2)} Hz (>20 % off)`);
-      }
+  // Coverage is judged from the declared rate over the retained span: a declared source that should
+  // have produced records but produced none is absent, and a span too short to judge a rate is named.
+  const spanS = Number.isFinite(minT) && Number.isFinite(maxT) ? (maxT - minT) / 1e9 : 0;
+  const unjudged = [];
+  for (const s of manifest.sensors ?? []) {
+    const n = byKind[s.id] ?? 0;
+    const expected = s.hz * spanS;
+    if (expected >= 2 && n === 0) { fail(problems, `sensor ${s.id}: declared ${s.hz} Hz but absent over ${spanS.toFixed(1)} s`); continue; }
+    if (expected < 10) { unjudged.push(s.id); continue; }
+    const observed = n / spanS;
+    rates[s.id] = observed;
+    if (Math.abs(observed - s.hz) / s.hz > 0.2) {
+      fail(problems, `sensor ${s.id}: declared ${s.hz} Hz, observed ${observed.toFixed(2)} Hz (>20 % off)`);
     }
   }
 
@@ -136,10 +146,12 @@ export function check(dir) {
   }
   for (const [kind, list] of Object.entries(gaps)) {
     if (list.length < 10) continue;
-    const deltas = list.slice(1).map((t, i) => t - list[i]).sort((a, b) => a - b);
+    const raw = list.slice(1).map((t, i) => t - list[i]);
+    const deltas = [...raw].sort((a, b) => a - b);
     const median = deltas[Math.floor(deltas.length / 2)];
     const worst = deltas[deltas.length - 1];
-    if (median > 0 && worst > median * 8) fail(problems, `gap in ${kind}: ${(worst / 1e6).toFixed(1)} ms vs a ${(median / 1e6).toFixed(1)} ms median`);
+    const at = raw.indexOf(worst);
+    if (median > 0 && worst > median * 8) fail(problems, `gap in ${kind}: ${(worst / 1e6).toFixed(1)} ms from t=${(list[at] / 1e9).toFixed(2)} s to t=${(list[at + 1] / 1e9).toFixed(2)} s vs a ${(median / 1e6).toFixed(1)} ms median`);
   }
 
   // Retention legitimately removes whole segments; what must match is the segments that survive.
@@ -147,7 +159,7 @@ export function check(dir) {
     fail(problems, `manifest.stats.records_on_disk ${manifest.stats.records_on_disk} != ${records} records on disk`);
   }
 
-  return { ok: problems.length === 0, problems, stats: { records, byKind, rates, segments: files.length } };
+  return { ok: problems.length === 0, problems, stats: { records, byKind, rates, unjudged, segments: files.length } };
 }
 
 function main(argv) {

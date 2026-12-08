@@ -4,10 +4,11 @@
  * rates, and — the part that makes it a *shadow* log — one record per control step holding both the
  * assistant's proposal and what the driver did.
  *
- * The clock is simulated, so the output is reproducible byte for byte and the rate check in
- * `tools/logcheck.mjs` means something.
+ * Both clocks are simulated (the wall clock starts at a fixed epoch), so a given seed and duration
+ * reproduce the same bytes, and the rate check in `tools/logcheck.mjs` means something. The signals
+ * are synthetic: a repeated hash shows determinism, not accuracy.
  *
- * Usage: node tools/logsim.mjs <dir> [--seconds 20]
+ * Usage: node tools/logsim.mjs <new-dir> [--seconds 20] [--seed 3]
  */
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -29,21 +30,24 @@ const gauss = (r) => {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 };
 
+const EPOCH_MS = Date.UTC(2026, 0, 1);
+
 export function generate(dir, { seconds = 20, seed = 3, radius = 120, speed = 12, gapAtSeconds = null, gapSeconds = 0, omit = [] } = {}) {
   const r = rng(seed);
   let clockNs = 0;
+  const sensors = [
+    { id: "gnss", hz: 1 },
+    { id: "wheel", hz: 50 },
+    { id: "gyro", hz: 50 },
+    { id: "vision", hz: 16 },
+    { id: "lane", hz: 16 },
+    { id: "lead", hz: 10 },
+    { id: "control", hz: 50 },
+  ];
   const logger = openLogger(
     {
       dir,
-      sensors: [
-        { id: "gnss", hz: 1 },
-        { id: "wheel", hz: 50 },
-        { id: "gyro", hz: 50 },
-        { id: "vision", hz: 16 },
-        { id: "lane", hz: 16 },
-        { id: "lead", hz: 10 },
-        { id: "control", hz: 50 },
-      ],
+      sensors: sensors.filter((s) => !omit.includes(s.id)), // an omitted source is not declared
       maxSegmentBytes: 32 * 1024,
       maxSegments: 8,
       privacy: { storeImages: false },
@@ -51,6 +55,7 @@ export function generate(dir, { seconds = 20, seed = 3, radius = 120, speed = 12
     },
     // The simulated clock: 20 ms per step, so every record's t_mono_ns is a function of the step.
     () => BigInt(clockNs),
+    () => EPOCH_MS + clockNs / 1e6,
   );
 
   const dt = 0.02;
@@ -100,10 +105,10 @@ export function generate(dir, { seconds = 20, seed = 3, radius = 120, speed = 12
 
 function main(argv) {
   const dir = argv[2];
-  const secondsIdx = argv.indexOf("--seconds");
-  const seconds = secondsIdx > 0 ? Number(argv[secondsIdx + 1]) : 20;
-  if (!dir) { console.error("usage: node tools/logsim.mjs <dir> [--seconds N]"); process.exit(2); }
-  const { manifest } = generate(dir, { seconds });
+  const num = (name, dflt) => { const i = argv.indexOf(name); return i > 0 ? Number(argv[i + 1]) : dflt; };
+  const seconds = num("--seconds", 20), seed = num("--seed", 3);
+  if (!dir || !(seconds > 0) || !Number.isInteger(seed)) { console.error("usage: node tools/logsim.mjs <new-dir> [--seconds N] [--seed N]"); process.exit(2); }
+  const { manifest } = generate(dir, { seconds, seed });
   console.log(`wrote ${manifest.stats.records} records in ${manifest.stats.segments} segments, ${manifest.stats.bytes} bytes, drops ${manifest.stats.dropped}`);
 }
 
