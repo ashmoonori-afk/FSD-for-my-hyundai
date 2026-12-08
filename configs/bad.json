@@ -33,6 +33,7 @@
   "power": {
     "rail_v": 12,
     "dcdc_eff": 0.88,
+    "rail_max_w": 150,
     "peripherals_w": 12,
     "standby_w": 0.4,
     "battery_wh": 840

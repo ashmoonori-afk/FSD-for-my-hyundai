@@ -1,9 +1,9 @@
 /**
  * Small extended Kalman filter for a road vehicle.
  *
- * State (7): [px, py, yaw, v, r, bg, ba] — position (local ENU, m), heading (rad), speed (m/s),
- * yaw rate (rad/s), gyro bias (rad/s), accelerometer bias (m/s²).
- * See docs/08-fusion.md for the derivation.
+ * State: [px, py, yaw, v, r, bg, ba] — position (local ENU, m), heading (rad, counter-clockwise
+ * from east), speed (m/s), physical yaw rate (rad/s), gyro bias (rad/s), accelerometer bias (m/s²).
+ * The gyro reads r + bg. See docs/08-fusion.md for the derivation.
  *
  * No dependencies. Matrices are plain arrays of rows.
  */
@@ -98,7 +98,7 @@ export class EKF {
     this.x = [
       px + v * c * dt,
       py + v * s * dt,
-      wrap(yaw + (r - bg) * dt),
+      wrap(yaw + r * dt),
       v + (aMeas - ba) * dt,
       r,
       bg,
@@ -111,7 +111,6 @@ export class EKF {
     F[1][2] = v * c * dt;
     F[1][3] = s * dt;
     F[2][4] = dt;
-    F[2][5] = -dt;
     F[3][6] = -dt;
 
     this.P = add(mul(mul(F, this.P), T(F)), this.Q);
@@ -188,8 +187,8 @@ export class EKF {
   }
 
   gyro(rMeas, sigma) {
-    const H = [[0, 0, 0, 0, 1, -1, 0]];
-    return this.update([rMeas], (x) => [x[4] - x[5]], H, diag([sigma ** 2]));
+    const H = [[0, 0, 0, 0, 1, 1, 0]];
+    return this.update([rMeas], (x) => [x[4] + x[5]], H, diag([sigma ** 2]));
   }
 
   visionHeading(yawVis, sigmaRad) {
@@ -198,6 +197,8 @@ export class EKF {
   }
 
   landmark(range, bearing, mx, my, sigmaRange, sigmaBearing) {
+    // At zero range the bearing is undefined; refuse instead of feeding NaN to the gate.
+    if (Math.hypot(mx - this.x[0], my - this.x[1]) < 1e-6) return { accepted: false, d2: NaN };
     const H = zeros(2, N);
     const h = (x) => {
       const dx = mx - x[0], dy = my - x[1];

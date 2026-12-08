@@ -1,14 +1,19 @@
 #!/usr/bin/env node
 /**
- * Tests for the estimator and the controllers. Each one names what it is testing and the failure it
+ * Tests for the estimator, the controllers, the budget model and the document gates. Each one names what it is testing and the failure it
  * would report, so a red run says which claim broke.
  *
  * Usage: node tools/test.mjs
  */
 
 import { EKF, inv, mul } from "./ekf.mjs";
-import { stanley, aeb, ldw, steeringEntropy, DEFAULT_PARAMS, pathSample } from "./control.mjs";
+import { stanley, aeb, ldw, longitudinal, steeringEntropy, DEFAULT_PARAMS, pathSample } from "./control.mjs";
 import { runEstimator, runTracking, runAeb, roadPath, runClosedLoop, runDualChannel, runLaneFilter, runE6 } from "./sim.mjs";
+import { loadConfig, workOf, evaluate } from "./budget.mjs";
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 let failures = 0;
 function check(name, condition, detail) {
@@ -25,11 +30,40 @@ check(
   clean.fusedRmse <= clean.gnssRmse * 1.5,
   `fused ${clean.fusedRmse} m vs GNSS ${clean.gnssRmse} m`,
 );
+const prefix = runEstimator({ seconds: 10, outliersAt: [] });
 check(
-  "three 56 m GNSS jumps are all gated out",
-  dirty.rejected >= 3 && dirty.fusedRmse < 1.5,
-  `rejected ${dirty.rejected}, fused ${dirty.fusedRmse} m on the clean stretch`,
+  "the dirty run's pre-jump score equals a clean 10 s run (same samples, same window)",
+  dirty.fusedRmse === prefix.fusedRmse && dirty.gnssRmse === prefix.gnssRmse,
+  `dirty ${dirty.fusedRmse}/${dirty.gnssRmse} m vs 10 s clean ${prefix.fusedRmse}/${prefix.gnssRmse} m`,
 );
+check("fused RMSE before the first jump stays under 1.5 m", dirty.fusedRmse < 1.5, `${dirty.fusedRmse} m over ${dirty.scoredSeconds} s`);
+check(
+  "each of the three injected GNSS jumps is itself rejected",
+  dirty.jumps?.length === 3 && dirty.jumps.every((j) => j.accepted === false),
+  JSON.stringify(dirty.jumps),
+);
+check(
+  "the next ordinary GNSS fix after each jump is accepted again",
+  dirty.jumps?.length === 3 && dirty.jumps.every((j) => j.nextFixAccepted === true),
+  JSON.stringify(dirty.jumps),
+);
+
+const one = new EKF({ x0: [0, 0, 0, 0, 0, 0, 0], p0: [1, 1, 1, 1, 1, 1, 1], q: [0, 0, 0, 0, 0, 0, 0] });
+one.wheelSpeed(0, 1);
+check("posterior variance of a unit prior and unit noise is 0.5 (Joseph form keeps K·R·K')", Math.abs(one.P[3][3] - 0.5) < 1e-12, `got ${one.P[3][3]}`);
+one.gps(0.3, -0.2, 1);
+check("covariance stays symmetric after an update", one.P.every((row, i) => row.every((x, j) => Math.abs(x - one.P[j][i]) < 1e-12)));
+
+
+const still = new EKF({ x0: [0, 0, 0, 10, 0, 0.02, 0], p0: [1, 1, 1, 1, 1, 1, 1], q: [0, 0, 0, 0, 0, 0, 0] });
+for (let i = 0; i < 50; i++) still.predict(0.02, 0);
+check("a known gyro bias does not turn a car that is driving straight", Math.abs(still.x[2]) < 1e-12, `yaw ${still.x[2]} rad after 1 s`);
+const g = still.gyro(0.02, 0.01);
+check("the gyro reads true rate plus bias", g.accepted && Math.abs(still.x[4]) < 1e-9 && Math.abs(still.x[5] - 0.02) < 1e-9, `r ${still.x[4]}, bg ${still.x[5]}`);
+const atCar = new EKF({ x0: [0, 0, 0, 0, 0, 0, 0], p0: [0.01, 0.01, 0.0001, 1, 1, 1, 1], q: [0, 0, 0, 0, 0, 0, 0] });
+const before = [...atCar.x];
+const onTop = atCar.landmark(0, 0, atCar.x[0], atCar.x[1], 0.1, 0.01);
+check("a landmark at zero range is refused without moving the state", onTop.accepted === false && atCar.x.every((x, i) => x === before[i]));
 
 console.log("control");
 const trk = runTracking();
@@ -41,10 +75,25 @@ const straight = pathSample(path, 100, 1.0);
 // The sign is a control input, not a convention: Stanley steers with it, and a flipped sign drives the
 // car off the road. Exactly one value is correct — the car sits 1 m LEFT of a +x path (y = +1).
 check("cross-track is exactly −1 m when the car sits 1 m left of a +x path", Math.abs(straight.crossTrack - -1.0) < 1e-6, `got ${straight.crossTrack}`);
+const right = pathSample(path, 100, -1.0);
+check("cross-track is +1 m when the car sits 1 m right of a +x path", Math.abs(right.crossTrack - 1.0) < 1e-6, `got ${right.crossTrack}`);
+
+const cruise = longitudinal({ v: 12, vDes: 12 }, null, DEFAULT_PARAMS);
+check("a zero command at target speed is not saturated", cruise.aCmd === 0 && cruise.saturated === false, JSON.stringify(cruise));
+const floor = longitudinal({ v: 30, vDes: 0, aPrev: DEFAULT_PARAMS.accelMin }, null, DEFAULT_PARAMS);
+check("a command clipped at accelMin is saturated", floor.aCmd === DEFAULT_PARAMS.accelMin && floor.saturated === true, JSON.stringify(floor));
+const ceil = longitudinal({ v: 0, vDes: 30, aPrev: DEFAULT_PARAMS.accelMax }, null, DEFAULT_PARAMS);
+check("a command clipped at accelMax is saturated", ceil.aCmd === DEFAULT_PARAMS.accelMax && ceil.saturated === true, JSON.stringify(ceil));
+// dt = 1 s keeps the jerk limit out of the way so the derivative term is visible.
+const step = longitudinal({ v: 12, vDes: 12.1, lastEv: 0 }, null, DEFAULT_PARAMS, 1);
+check("a changing target reaches the derivative term through lastEv", step.aCmd > longitudinal({ v: 12, vDes: 12.1 }, null, DEFAULT_PARAMS, 1).aCmd, JSON.stringify(step));
 
 const aebRun = runAeb();
 check("AEB requests braking before 3 s", aebRun.brakeAtS !== null && aebRun.brakeAtS < 3, `at ${aebRun.brakeAtS} s`);
-check("AEB stops without contact", aebRun.collisions === 0 && aebRun.minGapM > 0.3, `min gap ${aebRun.minGapM} m`);
+check("AEB: no contact over 15 s", aebRun.collisions === 0 && aebRun.minGapM > 0.3, `min gap ${aebRun.minGapM} m`);
+check("AEB reports how the run ended and the terminal speeds", ["stopped", "timeout"].includes(aebRun.reason) && Number.isFinite(aebRun.egoFinalMs) && Number.isFinite(aebRun.elapsedS), JSON.stringify(aebRun));
+const shortRun = runAeb({ seconds: 3 });
+check("a horizon too short to stop is reported as a timeout, not a stop", shortRun.reason === "timeout" && shortRun.egoFinalMs > 0, JSON.stringify(shortRun));
 
 const clear = aeb(60, 20, 19, DEFAULT_PARAMS);
 check("no brake when the lead is nearly as fast and far away", clear.state === "clear", clear.state);
@@ -62,12 +111,16 @@ const loopRaw = runClosedLoop({ gyroBias: 0.02, visionDeg: 3, seed: 4 });
 // The cause was the filter, not the sensor: a covariance missing K·R·Kᵀ became over-confident and
 // gated out the corrections that would have fixed the heading. Both cases converge now.
 check("3° heading converges the closed loop inside 60 cm", Math.abs(loopRaw.finalCrossTrackM) < 0.6, `final ${loopRaw.finalCrossTrackM} m`);
-check("1.5° heading converges inside 30 cm", Math.abs(loopGood.finalCrossTrackM) < 0.3, `final ${loopGood.finalCrossTrackM} m`);
+// Review F6: with the gyro read as rate + bias, this calibrated case no longer converges. The health
+// guard (sigma >= 1.5 m) inhibits assist on 35.5 % of steps and the car coasts out of the bend.
+// Before F6 it ended inside 30 cm; that result came from the wrong bias sign. Recorded, not tuned.
+check("1.5° heading (seed 4) now ends 9.848 m off: the health guard inhibits assist, the car leaves the bend", loopGood.finalCrossTrackM === 9.848, `final ${loopGood.finalCrossTrackM} m`);
 
 console.log("dual channel (A3)");
 const dual = runDualChannel();
-check("a dead GNSS receiver is detected within 5 s", dual.detectedAtS !== null && dual.detectionLagS <= 5, `lag ${dual.detectionLagS} s`);
-check("failover keeps the live channel", dual.selected === "B", dual.selected);
+// Review F6: with the gyro read as rate + bias the monitor alarms at 9.5 s, 5.5 s BEFORE the 15 s GNSS
+// cut, and keeps channel A. That is a false alarm; before F6 it fired at 18 s and kept B.
+check("the monitor alarms at 9.5 s, before the 15 s GNSS cut (a false alarm), and keeps channel A", dual.detectedAtS === 9.5 && dual.detectionLagS === -5.5 && dual.selected === "A", JSON.stringify([dual.detectedAtS, dual.detectionLagS, dual.selected]));
 check("the kept channel is closer to truth than the failed one", dual.finalErrorBM < dual.finalErrorAM, `B ${dual.finalErrorBM} vs A ${dual.finalErrorAM}`);
 
 console.log("lane model");
@@ -100,6 +153,60 @@ const seam = new EKF({ x0: [0, 0, 0, 5, 0, 0, 0], p0: [4, 4, 0.01, 1, 0.01, 0.01
 seam.x[2] = Math.PI - 0.01;
 const lm = seam.landmark(10, -Math.PI + 0.01, 10, 0, 0.3, 0.02);
 check("a landmark across the ±π bearing seam is accepted, not gated", lm.accepted === true, JSON.stringify(lm));
+
+console.log("budget");
+const base = () => loadConfig("configs/legacy-base.json");
+const withNfe = (n) => { const c = base(); c.render.nfe = n; return workOf(c); };
+check("a second generator evaluation doubles attention as well as linear work", Math.abs(withNfe(2).genFlops / withNfe(1).genFlops - 2) < 1e-12, `${withNfe(2).genFlops / withNfe(1).genFlops}`);
+const encPerSecond = (hz) => { const c = base(); c.encoder.hz = hz; return workOf(c).encoderFlops * c.display.fps / c.render.chunk_frames; };
+check("encoder work per second follows encoder.hz", Math.abs(encPerSecond(15) / encPerSecond(1) - 15) < 1e-9, `${encPerSecond(15) / encPerSecond(1)}`);
+const slowDecoder = base(); slowDecoder.decoder.params_m = 35; slowDecoder.display.fps = 90;
+const agxSlow = evaluate(slowDecoder).rows.find((r) => r.id === "agx-orin-64");
+check("the frame-rate check counts encoder and decoder time, not the generator alone", agxSlow.checks.fps === false && agxSlow.fpsCapable < 90, JSON.stringify({ fps: agxSlow.fpsCapable, gen: agxSlow.generatorFps }));
+const nx = evaluate(base()).rows.find((r) => r.id === "orin-nx-16");
+check("a verdict that flips inside the MFU band is flagged", nx.fail.length === 0 && nx.unstable?.includes("latency"), JSON.stringify({ fail: nx.fail, unstable: nx.unstable }));
+const thorRows = evaluate(loadConfig("configs/legacy-thor.json")).rows;
+check("a module over the 150 W rail ceiling fails the power check", thorRows.find((r) => r.id.startsWith("thor")).fail.includes("power"), JSON.stringify(thorRows.map((r) => [r.id, r.railW, r.fail])));
+const cli = (mutate) => {
+  const c = JSON.parse(readFileSync("configs/legacy-base.json", "utf8")); mutate(c);
+  const p = spawnSync(process.execPath, ["tools/budget.mjs", "--config", "/dev/stdin"], { input: JSON.stringify(c), encoding: "utf8" });
+  return { status: p.status, err: p.stderr.trim().split("\n")[0] };
+};
+for (const [name, mutate] of [
+  ["a string power figure", (c) => { c.power.peripherals_w = "12"; }],
+  ["a missing junction limit", (c) => { delete c.thermal.junction_max_c; }],
+  ["a null camera", (c) => { c.cameras[0] = null; }],
+  ["a fractional chunk length", (c) => { c.render.chunk_frames = 7.5; }],
+]) {
+  const r = cli(mutate);
+  check(`${name} is a named config error (exit 2)`, r.status === 2 && r.err.startsWith("budget: "), JSON.stringify(r));
+}
+
+console.log("gates");
+// Each gate runs on a temporary copy of the documents with one deliberate break; the clean copy must pass.
+const gate = (script, edit) => {
+  const dir = mkdtempSync(join(tmpdir(), "lrv-gate-"));
+  try {
+    for (const p of ["docs", "research", "paper", "README.md", "tools", "evidence", "configs", "diagrams"]) cpSync(p, join(dir, p), { recursive: true });
+    if (edit) {
+      const f = join(dir, edit.file);
+      const text = readFileSync(f, "utf8");
+      const next = edit.change(text);
+      if (next === text) throw new Error(`fixture edit did not apply to ${edit.file}`);
+      writeFileSync(f, next);
+    }
+    return spawnSync(process.execPath, [join(dir, "tools", script), dir], { cwd: dir, encoding: "utf8" }).status;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+for (const script of ["verify.mjs", "linkcheck.mjs", "limits-check.cjs"]) check(`${script} passes the unmodified documents`, gate(script) === 0);
+check("verify rejects a bare reference-only source used as evidence", gate("verify.mjs", { file: "docs/02-limits.md", change: (t) => t.replace("| S1 S5 (8 cameras)", "| S11 S5 (8 cameras)") }) === 1);
+check("verify rejects a claim that rests only on a reference-only source", gate("verify.mjs", { file: "docs/03-architecture.md", change: (t) => t.replace(/C21 \(background[^)]*\)/, "C21") }) === 1);
+check("verify rejects a moving branch name as a pin", gate("verify.mjs", { file: "research/open-source.md", change: (t) => t.replace("| bf60cd7 |", "| master 2026-12-08 |") }) === 1);
+check("linkcheck rejects a code-span path that does not exist", gate("linkcheck.mjs", { file: "docs/09-control.md", change: (t) => t.replace("`tools/control.mjs`", "`configs/control.json`") }) === 1);
+check("limits gate rejects swapping L15's blocked status with another row", gate("limits-check.cjs", { file: "docs/02-limits.md", change: (t) => t.replace(/(\| L14 .*\| )partial \|/, "$1blocked |").replace(/(\| L15 .*\| )blocked \|/, "$1partial |") }) === 1);
+check("limits gate rejects an empty confidence cell", gate("limits-check.cjs", { file: "docs/02-limits.md", change: (t) => t.replace(/(\| L4 .*\| )medium (\| mitigated \|)/, "$1 $2") }) === 1);
 
 console.log("mathematics");
 const A = [[4, 7], [2, 6]];

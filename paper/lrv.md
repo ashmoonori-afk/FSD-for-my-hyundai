@@ -30,11 +30,11 @@ the display" but "what is the smallest system that is honest about what it can s
 
 The paper is organised around three claims, each with its own evidence:
 
-- **C1 — the display is a cost problem, not a model problem.** A 48M-parameter conditional generator
+- **Contribution 1 — the display is a cost problem, not a model problem.** A 48M-parameter conditional generator
   fits a 60 W module at 512×288; the same model at 1080p needs ~70× the compute.
-- **C2 — the assistant needs a filter, but the filter's value is not position accuracy.** It is rate,
+- **Contribution 2 — the assistant needs a filter, but the filter's value is not position accuracy.** It is rate,
   outlier rejection and covariance.
-- **C3 — actuation is the line that cannot be crossed by a retrofit.** The architecture makes that
+- **Contribution 3 — actuation is the line that cannot be crossed by a retrofit.** The architecture makes that
   line structural, not a policy.
 
 ## 2. Background and related work

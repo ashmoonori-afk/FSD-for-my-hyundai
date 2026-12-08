@@ -69,7 +69,8 @@ for (const cells of osRows) {
   osIds.add(id);
   if (!/^https:\/\/github\.com\//.test(repo ?? "")) problems.push(`open-source ${id} has no github url`);
   if (!licence) problems.push(`open-source ${id} has no licence`);
-  if (!pin) problems.push(`open-source ${id} has no pinned commit`);
+  // A pin is a commit hash or an explicit "unpinned"; a branch name moves under the reader.
+  if (!/^[0-9a-f]{7,40}$/.test(pin ?? "") && !/^unpinned\b/.test(pin ?? "")) problems.push(`open-source ${id} pin "${pin}" is neither a commit hash nor "unpinned"`);
 }
 
 // Reference-only sources: read as background, never used as evidence for a design number.
@@ -78,12 +79,16 @@ const REFERENCE_ONLY = new Set(["S9", "S10", "S11", "S12", "S13", "S14", "S15"])
 const claimsText = read(join(root, "research/claims.md"));
 const claimRows = tableRows(claimsText, "C");
 const VALID = new Set(["public", "inferred", "unverified"]);
+const claimIds = new Set(claimRows.map((c) => c[0]));
+// A claim whose every source is reference-only inherits that status.
+const refOnlyClaims = new Set();
 let cited = 0;
 for (const cells of claimRows) {
   const [id, , status, src] = cells;
   if (!VALID.has(status)) problems.push(`claim ${id} has invalid status "${status}"`);
   const refs = [...(src ?? "").matchAll(/\[(S\d+|O\d+|R\d+)\]/g)].map((m) => m[1]);
   if (refs.length === 0) problems.push(`claim ${id} has no source`);
+  if (refs.length > 0 && refs.every((r) => REFERENCE_ONLY.has(r))) refOnlyClaims.add(id);
   for (const r of refs) {
     const known = sourceIds.has(r) || stdIds.has(r) || osIds.has(r);
     if (!known) problems.push(`claim ${id} cites unknown source ${r}`);
@@ -121,10 +126,16 @@ for (const f of mdFiles) {
     refsChecked += 1;
     if (!osIds.has(m[1])) problems.push(`${relative(root, f)} cites unknown open-source id ${m[1]}`);
   }
-  for (const m of text.matchAll(/\[(S\d+)\]/g)) {
-    if (!REFERENCE_ONLY.has(m[1])) continue;
-    if (f.endsWith("claims.md")) continue;
-    problems.push(`${relative(root, f)} cites reference-only source ${m[1]}; the design must stand on arithmetic and open source`);
+  if (f.endsWith("claims.md")) continue;
+  // Bare or bracketed S#/C# ids. A range such as S1-S15 names the ledger and is not a citation.
+  // Reference-only material may appear only when the id is followed by "(background".
+  for (const m of text.matchAll(/(?<![\w-])(S\d+|C\d+)\b(?!-[SC]?\d)/g)) {
+    const id = m[1];
+    const where = relative(root, f);
+    if (!(id[0] === "S" ? sourceIds.has(id) : claimIds.has(id))) { problems.push(`${where} names unknown id ${id}`); continue; }
+    if (/^\]?\s*\(background/.test(text.slice(m.index + id.length))) continue;
+    if (REFERENCE_ONLY.has(id)) problems.push(`${where} cites reference-only source ${id} as evidence; cite a primary source or mark it "(background)"`);
+    else if (refOnlyClaims.has(id)) problems.push(`${where} cites claim ${id}, which rests only on reference-only sources; mark it "(background)"`);
   }
 }
 
@@ -170,6 +181,8 @@ console.log(
   "coverage: every ledger claim resolves to a source and a snapshot; every standard and open-source id resolves;\n" +
   "          every section that states a measured quantity cites arithmetic evidence or a design marker;\n" +
   "          every block in docs/01 and docs/06 does too, on its own or through a cited heading.\n" +
-  "enforced: the reference book (S9-S15) may not be cited in any document as evidence for the design.\n" +
+  "enforced: the reference book (S9-S15), and any claim resting only on it, may not be cited bare or bracketed\n" +
+  "          as evidence in docs/, paper/ or README; such an id must be marked \"(background)\".\n" +
+  "enforced: every open-source row is pinned to a commit hash or says \"unpinned\".\n" +
   "not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and README — see claims.md."
 );

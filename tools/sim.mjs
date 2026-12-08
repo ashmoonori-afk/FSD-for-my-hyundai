@@ -10,7 +10,8 @@
  *   aeb        a 20 m/s approach to a lead that brakes to a stop. Measures when the brake request
  *              fires and how much room is left.
  *
- * The combined loop (filter + controller) is an experiment, not a claim: `docs/07` E5.
+ *   closed loop  the controller sees only the EKF estimate (runClosedLoop). It is a simulation, not
+ *              one of the E1-E10 bench experiments in docs/07, and not a claim.
  * Deterministic: a seeded PRNG.
  *
  * Usage: node tools/sim.mjs [--json]
@@ -18,7 +19,7 @@
 
 import { EKF, wrap as wrapAngle } from "./ekf.mjs";
 import { LaneTracker, laneFrame } from "./lanemodel.mjs";
-import { stanley, longitudinal, aeb, ldw, pathSample, lanePursuit, DEFAULT_PARAMS, bicycleStep } from "./control.mjs";
+import { stanley, longitudinal, aeb, pathSample, lanePursuit, DEFAULT_PARAMS, bicycleStep } from "./control.mjs";
 
 const P = { ...DEFAULT_PARAMS };
 
@@ -86,10 +87,11 @@ export function runEstimator({ seed = 7, v = 15, seconds = 40, dt = 0.02, outlie
     q: [0.02 ** 2, 0.02 ** 2, ((0.1 * Math.PI) / 180) ** 2, 0.1 ** 2, ((0.02 * Math.PI) / 180) ** 2, 0.0005 ** 2, 0.05 ** 2],
   });
 
-  let gpsSq = 0, gpsN = 0, ekfSq = 0, nees = 0, neesN = 0;
+  // Both RMSEs are scored over the same window: every step before the first injected jump.
+  let gpsSq = 0, gpsN = 0, ekfSq = 0, ekfN = 0, nees = 0, neesN = 0;
   let initialised = false;
   let rejects = 0, injected = 0;
-  let accelPrev = 0;
+  const jumps = [];
   let yawPrev = null;
 
   const steps = Math.round(seconds / dt);
@@ -109,7 +111,6 @@ export function runEstimator({ seed = 7, v = 15, seconds = 40, dt = 0.02, outlie
     const accel = 0;
     const yawRateTruth = yawPrev === null ? 0 : wrapAngle(truth.yaw - yawPrev) / dt;
     yawPrev = truth.yaw;
-    void accelPrev;
 
     // sensors
     if (k % 50 === 0) {
@@ -127,17 +128,18 @@ export function runEstimator({ seed = 7, v = 15, seconds = 40, dt = 0.02, outlie
         res = ekf.gps(zx, zy, 1.5);
       }
       if (!res.accepted) rejects += 1;
-      if (jump === 0) { gpsSq += (zx - truth.x) ** 2 + (zy - truth.y) ** 2; gpsN += 1; }
+      if (jump !== 0) jumps.push({ t: round(t, 2), accepted: res.accepted, nextFixAccepted: null });
+      else if (jumps.length > 0 && jumps.at(-1).nextFixAccepted === null) jumps.at(-1).nextFixAccepted = res.accepted;
+      if (injected === 0) { gpsSq += (zx - truth.x) ** 2 + (zy - truth.y) ** 2; gpsN += 1; }
     }
     if (k % 1 === 0) { const res = ekf.wheelSpeed(truth.v + gauss(r) * 0.15, 0.15); if (!res.accepted) rejects += 1; }
     if (k % 2 === 0) { const res = ekf.gyro(yawRateTruth + gyroBias + gauss(r) * ((0.5 * Math.PI) / 180), (0.5 * Math.PI) / 180); if (!res.accepted) rejects += 1; }
     if (k % 3 === 0) { const res = ekf.visionHeading(truth.yaw + gauss(r) * ((visionDeg * Math.PI) / 180), (visionDeg * Math.PI) / 180); if (!res.accepted) rejects += 1; }
 
-    ekf.predict(dt, accel + gauss(r) * 0.2);
-
     if (trace && k % 100 === 0) console.log(`t=${t.toFixed(1)} truth(${truth.x.toFixed(1)},${truth.y.toFixed(1)}) est(${ekf.x[0].toFixed(1)},${ekf.x[1].toFixed(1)}) v=${ekf.x[3].toFixed(1)} yaw=${(ekf.x[2]*180/Math.PI).toFixed(1)} rej=${ekf.rejected} P00=${ekf.P[0][0].toFixed(2)}`);
+    // Score the estimate at time t against the truth at time t, before predicting to t + dt.
     const dx = ekf.x[0] - truth.x, dy = ekf.x[1] - truth.y;
-    if (injected === 0) ekfSq += dx * dx + dy * dy;   // RMSE is measured before the first outlier
+    if (injected === 0) { ekfSq += dx * dx + dy * dy; ekfN += 1; }
 
     if (t > 2) {
       const S = [[ekf.P[0][0], ekf.P[0][1]], [ekf.P[1][0], ekf.P[1][1]]];
@@ -145,28 +147,32 @@ export function runEstimator({ seed = 7, v = 15, seconds = 40, dt = 0.02, outlie
       const e = (S[1][1] * dx * dx - 2 * S[0][1] * dx * dy + S[0][0] * dy * dy) / Math.max(det, 1e-9);
       nees += e; neesN += 1;
     }
+
+    ekf.predict(dt, accel + gauss(r) * 0.2);
   }
 
   const rmse = (sum, n) => Math.sqrt(sum / Math.max(n, 1));
   return {
     scenario: "estimator",
     seconds, speed: v,
+    scoredSeconds: round(ekfN * dt, 2),
     gnssRmse: round(rmse(gpsSq, gpsN), 3),
-    fusedRmse: round(rmse(ekfSq, steps), 3),
-    improvement: round(rmse(gpsSq, gpsN) / rmse(ekfSq, steps), 2),
+    fusedRmse: round(rmse(ekfSq, ekfN), 3),
+    improvement: round(rmse(gpsSq, gpsN) / rmse(ekfSq, ekfN), 2),
     outliersInjected: injected,
+    jumps,
     rejected: rejects,
     neesMean: round(nees / Math.max(neesN, 1), 2),
   };
 }
 
 /** Stanley on the true pose, against a tyre-limited kinematic plant. */
-export function runTracking({ seed = 3, vTarget = 15, seconds = 35, dt = 0.02, offset = 2.0 } = {}) {
+export function runTracking({ vTarget = 15, seconds = 35, dt = 0.02, offset = 2.0 } = {}) {
   const path = roadPath();
   let truth = { x: 0, y: offset, yaw: 0, v: vTarget };
   let deltaApplied = 0;
   let aCmd = 0;
-  let maxAfter5 = 0, maxAll = 0, satSteps = 0, integral = 0, aPrev = 0;
+  let maxAfter5 = 0, maxAll = 0, satSteps = 0, integral = 0, aPrev = 0, lastEv, saturatedFor = 0;
 
   const steps = Math.round(seconds / dt);
   for (let k = 0; k < steps; k++) {
@@ -176,8 +182,10 @@ export function runTracking({ seed = 3, vTarget = 15, seconds = 35, dt = 0.02, o
     if (t > 5) maxAfter5 = Math.max(maxAfter5, Math.abs(lat.crossTrack));
     maxAll = Math.max(maxAll, Math.abs(lat.crossTrack));
 
-    const lon = longitudinal({ v: truth.v, vDes: vTarget, aPrev, integral, override: false, brakeTempC: 0 }, { leadSpeed: null, range: null }, P, dt);
+    const lon = longitudinal({ v: truth.v, vDes: vTarget, aPrev, integral, lastEv, saturatedFor, override: false, brakeTempC: 0 }, { leadSpeed: null, range: null }, P, dt);
     integral = lon.integral;
+    lastEv = lon.lastEv;
+    saturatedFor = lon.saturated ? saturatedFor + dt : 0;
     aCmd = Math.max(-1, Math.min(1, lon.aCmd));
     aPrev = aCmd;
 
@@ -197,11 +205,12 @@ export function runTracking({ seed = 3, vTarget = 15, seconds = 35, dt = 0.02, o
 export function runAeb({ seed = 11, vEgo = 20, vLead = 12, gap = 45, leadBrakeAt = 2, dt = 0.02, seconds = 15 } = {}) {
   const r = rng(seed);
   let ego = vEgo, lead = vLead, range = gap;
-  let brakeAt = null, minGap = Infinity, collisions = 0;
+  let brakeAt = null, minGap = Infinity, collisions = 0, reason = "timeout", elapsed = 0;
 
   const steps = Math.round(seconds / dt);
   for (let k = 0; k < steps; k++) {
     const t = k * dt;
+    elapsed = t + dt;
     const leadAccel = t >= leadBrakeAt ? -3.0 : 0;
     lead = Math.max(0, lead + leadAccel * dt);
     range = Math.max(0, range + (lead - ego) * dt);
@@ -213,8 +222,9 @@ export function runAeb({ seed = 11, vEgo = 20, vLead = 12, gap = 45, leadBrakeAt
     const a = decision.state === "brake" ? decision.aCmd : 0;
     ego = Math.max(0, ego + a * dt);
     minGap = Math.min(minGap, range);
-    if (ego === 0 && lead === 0) break;
+    if (ego === 0 && lead === 0) { reason = "stopped"; break; }
   }
+  // "stopped" only when both cars reached zero speed; otherwise the horizon ran out first.
   return {
     scenario: "aeb",
     initialGap: gap,
@@ -222,19 +232,23 @@ export function runAeb({ seed = 11, vEgo = 20, vLead = 12, gap = 45, leadBrakeAt
     minGapM: round(minGap, 2),
     finalGapM: round(range, 2),
     collisions,
+    reason,
+    elapsedS: round(elapsed, 2),
+    egoFinalMs: round(ego, 5),
+    leadFinalMs: round(lead, 5),
   };
 }
 
 /**
- * E5 — the closed loop: sensors -> EKF -> Stanley -> plant. This is the experiment the paper says it
- * does not have. The controller runs on the fused state only; if the filter is unhealthy
- * (sigma_pos > 1.5 m) the assist drops to zero rather than steering on a guess.
+ * The closed loop: sensors -> EKF -> Stanley -> plant. The controller runs on the fused state only;
+ * if the filter is unhealthy (sigma_pos >= 1.5 m) the assist drops to zero rather than steering on a
+ * guess, and the simulated car then coasts with the wheel straight (there is no driver model).
  */
 export function runClosedLoop({ seed = 5, vTarget = 10, seconds = 40, dt = 0.02, offset = 1.0, k = 0.5, gyroBias = 0.02, visionDeg = 3 } = {}) {
   const r = rng(seed);
   const path = roadPath();
   let truth = { x: 0, y: offset, yaw: 0, v: vTarget };
-  let deltaApplied = 0, aPrev = 0, yawPrev = null, yawRate = 0;
+  let deltaApplied = 0, yawRate = 0;
   const ekf = new EKF({
     x0: [0, offset, 0, 0, 0, 0, 0],
     p0: [50, 50, (30 * Math.PI) / 180, 20, 0.5, 0.2, 1].map((x) => x * x),
@@ -270,7 +284,6 @@ export function runClosedLoop({ seed = 5, vTarget = 10, seconds = 40, dt = 0.02,
     const prevYaw = truth.yaw;
     truth = bicycleStep(truth, deltaApplied, 0, dt, P);
     yawRate = wrapAngle(truth.yaw - prevYaw) / dt;
-    void aPrev; void yawPrev;
     if (!Number.isFinite(truth.x)) break;
   }
   return {
@@ -513,8 +526,9 @@ function main() {
   if (process.argv.includes("--json")) { console.log(JSON.stringify({ clean, dirty, calibrated, trk, aeb: aebRun, loop, loopCal, dual, lane, e6 }, null, 2)); return; }
 
   console.log("scene 1 — estimator: truth on the road, noisy sensors");
-  console.log(`  clean run: GNSS-only RMSE ${clean.gnssRmse} m -> fused ${clean.fusedRmse} m (${clean.improvement}x)`);
-  console.log(`  with 3 x 56 m GNSS jumps: ${dirty.outliersInjected} injected, ${dirty.rejected} updates rejected, fused RMSE on the clean stretch ${dirty.fusedRmse} m`);
+  console.log(`  clean run (${clean.scoredSeconds} s scored): GNSS-only RMSE ${clean.gnssRmse} m -> fused ${clean.fusedRmse} m (${clean.improvement}x), ${clean.rejected} updates rejected with no jump injected`);
+  console.log(`  with 3 x 56 m GNSS jumps: each jump rejected [${dirty.jumps.map((j) => !j.accepted).join(", ")}], next fix accepted [${dirty.jumps.map((j) => j.nextFixAccepted).join(", ")}]`);
+  console.log(`  before the first jump (${dirty.scoredSeconds} s scored): GNSS-only RMSE ${dirty.gnssRmse} m -> fused ${dirty.fusedRmse} m`);
   console.log(`  calibrated IMU (0.005 rad/s) + 1.5° heading: fused RMSE ${calibrated.fusedRmse} m (${calibrated.improvement}x GNSS), ${calibrated.rejected} rejected`);
   console.log("");
   console.log("scene 2 — tracking: Stanley on the true pose, tyre-limited plant");
@@ -524,8 +538,9 @@ function main() {
   console.log("");
   console.log("scene 3 — AEB: 20 m/s toward a lead at 12 m/s, 45 m gap, lead brakes at 3 m/s² after 2 s");
   console.log(`  brake request at ${aebRun.brakeAtS ?? "never"} s, minimum gap ${aebRun.minGapM} m, collisions ${aebRun.collisions}`);
+  console.log(`  run ended by ${aebRun.reason} at ${aebRun.elapsedS} s: ego ${aebRun.egoFinalMs} m/s, lead ${aebRun.leadFinalMs} m/s`);
   console.log("");
-  console.log("scene 4 — E5 closed loop: EKF -> Stanley, 10 m/s");
+  console.log("scene 4 — closed loop: EKF -> Stanley, 10 m/s (assist off while position sigma >= 1.5 m)");
   console.log(`  max cross-track after 5 s ${loop.maxCrossTrackAfter5sM} m, final ${loop.finalCrossTrackM} m`);
   console.log(`  assist active ${(loop.assistedRatio * 100).toFixed(1)} % of steps, inhibited ${(loop.inhibitedRatio * 100).toFixed(1)} %, final sigma ${loop.finalSigma} m`);
   console.log(`  calibrated sensors (0.005 rad/s, 1.5°): max after 5 s ${loopCal.maxCrossTrackAfter5sM} m, final ${loopCal.finalCrossTrackM} m`);
