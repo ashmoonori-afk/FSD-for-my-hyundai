@@ -1,8 +1,7 @@
 # verification log
 
-gated commit: c08e3c3e91d6b9d16d6fb616a9badd55b3df0fa7
-gated tree:   c6acdbd05b6ad10f09e2d1e53a33d7043a3e11f9
-captured:     2026-12-08T05:04:11Z
+gated commit: 348bf422dde46f3cbec4ba515b344db26a772e41
+gated tree:   c26cd9335769f5eeda65f4f6a1cfe6e54cdcd306
 
 This file is the only change committed after the gated tree.
 
@@ -19,6 +18,11 @@ scene 2 — tracking: Stanley on the true pose, tyre-limited plant
 
 scene 3 — AEB: 20 m/s toward a lead at 12 m/s, 45 m gap, lead brakes at 3 m/s² after 2 s
   brake request at 0.18 s, minimum gap 1.4 m, collisions 0
+
+scene 4 — E5 closed loop: EKF -> Stanley, 10 m/s
+  max cross-track after 5 s 2.943 m, final 1.95 m
+  assist active 97.5 % of steps, inhibited 2.5 %, final sigma 0.692 m
+  calibrated sensors (0.005 rad/s, 1.5°): max after 5 s 1.818 m, final 0.01 m
 EXIT=0
 
 ## node tools/test.mjs
@@ -41,6 +45,39 @@ mathematics
   ok   steering entropy is near zero for a perfectly straight wheel
 
 all tests passed
+EXIT=0
+
+## node tools/budget.mjs --config configs/analysis-2k-coarse.json
+budget: analysis-2k-coarse
+  generated layer 2560x1440 @ 30 fps, chunk 1 frames, NFE 1, model 86.6M / d768 / L12
+  cameras 2: rear 1280x720@30, front 1920x1080@30
+
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 3600 (patch 32)
+  generator  linear 2·P·T·NFE  = 0.624 TFLOP
+             attention 4·L·d·T² = 0.478 TFLOP
+  encoder    2·P·T (all cams) = 0.04 TFLOP
+  decoder    2·P·latent cells = 0.562 TFLOP
+  total                        = 1.703 TFLOP per chunk
+  weights 219.8 MB + activations 11.1 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate
+  contract chunk age (per-frame conditioning): 0 ms
+
+hardware     chunk  kfps  pipeline  bw GB/s   mem GB   theta      verdict
+-----------  -----  ----  --------  --------  -------  ---------  ------------
+orin-nx-16   73 ms  14    185 ms    3.1/102   0.6/16   0.81/0.35  FAIL fps
+agx-orin-64  27 ms  38    113 ms    8.6/205   0.6/64   0.38/0.35  PASS
+thor-t5000*  14 ms  70    93 ms     16.3/273  0.6/128  0.18/0.35  FAIL thermal
+
+sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict
+  orin-nx-16: 147 ms / 37 ms per chunk  →  7-27 fps
+  agx-orin-64: 53 ms / 13 ms per chunk  →  19-75 fps
+  thor-t5000: 28 ms / 7 ms per chunk  →  35-141 fps
+
+power: worst case 142 W at the load, 161.4 W on the 12 V rail; 4.2 h parked on an 840 Wh battery; 1478.4 h on standby
+* derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.
+verdict: 2 of 3 candidates fail; see the failing column per row
 EXIT=0
 
 ## node tools/budget.mjs --config configs/legacy-base.json
@@ -86,7 +123,7 @@ not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and REA
 exit=0
 
 ## node tools/linkcheck.mjs .
-links OK — 27 relative links across 18 markdown files
+links OK — 29 relative links across 20 markdown files
 exit=0
 
 ## node tools/limits-check.cjs
