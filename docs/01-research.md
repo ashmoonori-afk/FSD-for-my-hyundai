@@ -60,11 +60,15 @@ Three numbers that people mix up, and should not:
 
 MeanFlow learns the *average* velocity over an interval instead of the instantaneous velocity, so
 generation can jump in one or two network evaluations instead of integrating dozens (C10). The paper
-reports FID 3.43 at 1-NFE on ImageNet 256×256 from scratch (C11). The cost moves from inference to
-training: a good mean-flow model needs a teacher and a lot of paired data.
+reports FID 3.43 at 1-NFE on ImageNet 256×256 trained from scratch, without distillation (C11). The
+cost moves from inference to training: the method itself needs no teacher, but it does need training
+data that pairs inputs with the target picture.
 
-That is the whole reason a display like this is possible on a car computer, and it is also why a
-retrofit cannot simply copy the result — the teacher is not public.
+Three things are separate here (design inference): the published method [S6], which trains without a
+teacher; the source of paired targets this retrofit would use, which is its own reconstructed drives
+(`05-software-pipeline.md`); and Tesla's training recipe, which is not public. A retrofit cannot copy
+Tesla's result because Tesla's model, data and recipe are unavailable, not because the method requires
+a teacher.
 
 ## 4. What the display is and is not — [S2]
 
@@ -105,11 +109,13 @@ t = max( F / (MFU · peak), B / (0.6 · bandwidth) )
 with T = (W⁄16)·(H⁄16)·frames tokens, P a parameter count we choose, and MFU an assumption we print.
 Its verdicts at MFU 0.15 (band 0.075-0.3) are in `evidence/budget-*.txt`:
 
-- **512×288, 8-frame chunk, NFE 2, 48M parameters:** 1.77 TFLOP per chunk (`evidence/budget-legacy-base.txt`). AGX Orin 31 ms,
-  Orin NX 85 ms — both inside a 24 fps budget; Thor 17 ms but needs a 0.18 °C/W sink at 130 W.
-- **1920×1080:** the same model needs 12.5 TFLOP of linear work *plus* 81 TFLOP of attention, because
-  attention grows with the square of the token count. Every candidate fails, including a 575 W
-  desktop card at 28 fps.
+- **512×288, 8-frame chunk, NFE 2, 48M parameters:** 2.05 TFLOP per chunk (`evidence/budget-legacy-base.txt`).
+  Generator chunk 40 ms on AGX Orin and 111 ms on Orin NX; with encoder and decoder counted both
+  sustain more than 24 fps (161 and 59 fps). Orin NX's latency verdict flips at the pessimistic end of
+  the MFU band. Thor fails the thermal check (it needs a 0.18 °C/W sink at 130 W) and the 150 W rail.
+- **1920×1080:** the same model needs 12.5 TFLOP of linear work *plus* 157 TFLOP of attention over
+  two evaluations, because attention grows with the square of the token count. Every candidate fails,
+  including a 575 W desktop card at 15 fps.
 
 That is the design's central finding, and it is arithmetic, not a citation (`evidence/budget-panel-native.txt`): a 60 W module can render a
 small generated layer, and cannot render a panel. Everything downstream follows from it.

@@ -3,7 +3,8 @@
 Every claim in `claims.md` and every number in `docs/` resolves to an id here.
 `research/snapshots/` holds a **short excerpt** of each source — the passages this project relies on,
 with the fetch date and the reason the full text is not redistributed (copyright stays with the
-publisher). Standards and law are in `research/standards.md` as ids `R1`-`R9`.
+publisher). This describes the current tree only: earlier commits in this repository's history still
+contain fuller page captures. Standards and law are in `research/standards.md` as ids `R1`-`R9`.
 
 | id | source | url | snapshot | what it supports |
 |----|--------|-----|----------|------------------|

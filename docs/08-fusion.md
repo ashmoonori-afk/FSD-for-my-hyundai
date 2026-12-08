@@ -16,10 +16,10 @@ x = [ px, py, yaw, v, r, bg, ba ]ᵀ
 | symbol | meaning | unit |
 |---|---|---|
 | px, py | position in a local ENU frame, origin fixed at startup | m |
-| yaw | heading, clockwise from east | rad |
+| yaw | heading, counter-clockwise from east (a left turn increases it) | rad |
 | v | longitudinal speed at the rear axle | m/s |
-| r | yaw rate | rad/s |
-| bg | gyro bias | rad/s |
+| r | physical yaw rate | rad/s |
+| bg | gyro bias: the gyro reads `r + bg` | rad/s |
 | ba | accelerometer bias along the body x axis | m/s² |
 
 Seven states. Six would be enough if the IMU were calibrated; it is not, and an unmodelled gyro bias
@@ -35,9 +35,10 @@ Kinematic bicycle at the rear axle, forward Euler at the filter rate (50 Hz):
 px'  = px + v·cos(yaw)·dt
 py'  = py + v·sin(yaw)·dt
 yaw' = yaw + r·dt
-v'   = v + (a_meas − b)·dt
+v'   = v + (a_meas − b_a)·dt
 r'   = r
-b'   = b
+b_g' = b_g
+b_a' = b_a
 ```
 
 `a_meas` is the longitudinal acceleration from the IMU, or from a differentiated wheel speed when the
@@ -46,17 +47,19 @@ IMU is unavailable.
 Jacobian `F = ∂f/∂x`:
 
 ```
-F = [ 1  0  −v·sin(yaw)·dt  cos(yaw)·dt  0   0   0 ]
-    [ 0  1   v·cos(yaw)·dt  sin(yaw)·dt  0   0   0 ]
-    [ 0  0        1              0       dt −dt  0 ]
+F = [ 1  0  −v·sin(yaw)·dt  cos(yaw)·dt  0   0   0  ]
+    [ 0  1   v·cos(yaw)·dt  sin(yaw)·dt  0   0   0  ]
+    [ 0  0        1              0       dt  0   0  ]
     [ 0  0        0              1       0   0  −dt ]
-    [ 0  0        0              0       1   0   0 ]
-    [ 0  0        0              0       0   1   0 ]
-    [ 0  0        0              0       0   0   1 ]
+    [ 0  0        0              0       1   0   0  ]
+    [ 0  0        0              0       0   1   0  ]
+    [ 0  0        0              0       0   0   1  ]
 ```
 
-Process noise `Q` is diagonal: position `0.02²`, heading `(0.05°)²`, speed `0.05²`, yaw rate
-`(0.2°)²`, bias `0.01²` per step. These are initial values, not truths; they are what makes the filter
+The covariance update is the full Joseph form, `P = (I−KH)P(I−KH)ᵀ + K·R·Kᵀ`.
+
+Process noise `Q` is diagonal, as set in `tools/sim.mjs`: position `0.02²`, heading `(0.1°)²`, speed
+`0.1²`, yaw rate `(0.02°)²`, gyro bias `0.0005²`, accelerometer bias `0.05²` per step. These are initial values, not truths; they are what makes the filter
 trust the model between measurements, and `tools/test.mjs` checks that the choice converges.
 
 ## 3. Measurement models (update) — design parameters
@@ -65,9 +68,12 @@ trust the model between measurements, and `tools/test.mjs` checks that the choic
 |---|---|---|---|---|
 | GNSS position | `[px, py]` | `[px, py]` | `1.5 m` σ each | speed < 0.5 m/s or fix quality < 2 |
 | wheel speed | `v_wheel` | `v` | `0.15 m/s` | any wheel reports slip, or brake pressure > 20 bar |
-| gyro | `r_gyro` | `r` | `0.5°/s` | |accel| > 0.5 g (vibration) |
+| gyro | `r_gyro` | `r + b_g` | `0.5°/s` | |accel| > 0.5 g (vibration) |
 | vision heading | `yaw + δ_vis` | `yaw` | `3°` | lane confidence < 0.5, or two lines disagree > 4° |
-| lidar landmark | `[range, bearing]` | `sqrt((mx−px)²+(my−py)²)`, `atan2(...) − yaw` | `0.3 m`, `0.5°` | descriptor match distance > threshold |
+| lidar landmark | `[range, bearing]` | `sqrt((mx−px)²+(my−py)²)`, `atan2(...) − yaw` | `0.3 m`, `0.5°` | descriptor match distance > threshold, or zero range |
+
+The heading and bearing innovations are wrapped to ±π. The lidar update is implemented and unit-tested
+but no simulated scene uses it.
 
 Every update is gated: the normalised innovation squared
 
@@ -75,7 +81,8 @@ Every update is gated: the normalised innovation squared
 d² = νᵀ · S⁻¹ · ν,      S = H·P·Hᵀ + R
 ```
 
-is compared with the χ² threshold for the measurement's dimension (5.99 for 2-DoF at 95 %). A
+is compared with three times the 95 % χ² threshold for the measurement's dimension (3 × 5.99 for
+2-DoF; §6 explains the factor). A
 measurement beyond the gate is **rejected and counted**, not clamped. Vision outliers are the reason:
 a single bad lane fit that is averaged in will drag the state for ten seconds.
 
@@ -104,7 +111,7 @@ much it trusts itself.
 This is also how openpilot does it: a single `CarKalman` with an observation table (`O9`), not a
 stack of per-sensor filters.
 
-## 5. What the filter cannot fix — evidence/sim.mjs
+## 5. What the filter cannot fix — evidence/sim.txt
 
 - **A biased IMU with no GNSS** (a tunnel): bias and speed become unobservable in the same direction,
   and the covariance grows honestly. The design freezes steering assist when `trace(P_pos) > (3 m)²`
@@ -114,31 +121,34 @@ stack of per-sensor filters.
 - **A camera that is mis-calibrated**: no filter recovers geometry it never had. The vision heading
   measurement is only used when the two lane lines agree.
 
-## 6. What the implementation actually does — evidence/sim.mjs
+## 6. What the implementation actually does — evidence/sim.txt
 
 `tools/ekf.mjs` is the filter above, and `tools/sim.mjs` runs it against a 490 m road with a 90°
-bend, 1 Hz GNSS at 1.5 m σ, 50 Hz wheel speed, 50 Hz gyro with a 0.02 rad/s bias, and 16 Hz vision
-heading at 3°. `node tools/sim.mjs` prints:
+bend at 15 m/s, 1 Hz GNSS at 1.5 m σ, 50 Hz wheel speed, 25 Hz gyro with a 0.02 rad/s bias, and
+16.7 Hz vision heading at 3° (seed 7). The estimate at time t is scored against the truth at time t.
+`node tools/sim.mjs` prints:
 
-| run | position RMSE |
-|---|---|
-| raw GNSS | 2.19 m |
-| fused, raw IMU (0.02 rad/s bias) and 3° heading | 2.52 m |
-| fused, calibrated IMU (0.005 rad/s) and 1.5° heading | 1.94 m |
-| fused, three 56 m GNSS jumps injected | 1.14 m on the clean stretch, all jumps gated |
+| run (window scored) | raw GNSS RMSE | fused RMSE |
+|---|---|---|
+| raw IMU (0.02 rad/s bias) and 3° heading (40 s) | 2.19 m | 0.93 m |
+| calibrated IMU (0.005 rad/s) and 1.5° heading (40 s) | 2.19 m | 0.89 m |
+| three 56 m GNSS jumps at 10, 20, 30 s (the 10 s before the first) | 2.31 m | 1.48 m |
 
-**The honest reading: at 1 Hz GNSS the filter does not beat the position sensor, and it is not
-supposed to.** The binding error is heading, not position noise; a 1.5° heading error at 15 m/s is
-0.4 m of lateral drift per second, which is larger than what averaging GPS can recover. What the
-filter buys is different and still essential:
+Each injected jump is rejected individually and the next ordinary fix is accepted again. The clean
+run also rejects 50 ordinary updates with no jump injected, so a rejection count alone says nothing
+about outliers.
+
+**The reading:** in this simulation the fused position is better than raw GNSS by about 2.4×. An
+earlier version reported the opposite; that came from scoring and covariance bugs (fixed), not from
+the sensors. What the filter buys beyond accuracy:
 
 - a **50 Hz state** where GNSS gives 1 Hz — the controller cannot run on a 1 s-old position;
-- **outlier rejection** that a raw sensor has no defence against (three 56 m jumps, all refused);
-- **a covariance the safety logic can read** — `03-architecture.md` §6 inhibits assist on
-  `trace(P_pos) > (3 m)²`, which only exists because the filter produces P.
+- **outlier rejection** that a raw sensor has no defence against (three 56 m jumps, each refused);
+- **a covariance the safety logic can read**, which only exists because the filter produces P.
 
-`tools/test.mjs` asserts exactly that, and names each failure: RMSE within 1.5× of raw GNSS,
-the three jumps gated, the clean stretch under 1.5 m.
+This is one seeded simulation of a smooth road, not a field result. `tools/test.mjs` checks fused RMSE
+within 1.5× of raw GNSS, each jump refused and the next fix accepted, the pre-jump window under 1.5 m,
+and that the pre-jump score equals a clean 10 s run.
 
 ### The tuning lesson that cost the most
 

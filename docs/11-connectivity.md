@@ -72,19 +72,21 @@ each side does what it is good at.
 
 ## 5. What 2K analysis actually costs
 
-The budget tool, with the analyser modelled as a vision transformer over one 2K frame per step:
+The budget tool, with the analyser modelled as a vision transformer over one 2K frame per step
+(sustained fps, encoder and decoder included):
 
 | configuration | tokens | TFLOP/frame | Orin NX | AGX Orin | Thor |
 |---|---|---|---|---|---|
-| 2560×1440, patch 16 | 14,400 | 10.74 | 2 fps | 4 fps | 8 fps |
-| 2560×1440, patch 32 | 3,600 | 1.70 | 14 fps | 38 fps | 70 fps |
+| 2560×1440, patch 16 | 14,400 | 10.72 | 1.4 fps | 3.8 fps | 7.2 fps |
+| 2560×1440, patch 32 | 3,600 | 1.68 | 8.9 fps | 24.5 fps | 46.1 fps |
 
 `evidence/budget-analysis-2k.txt`, `evidence/budget-analysis-2k-coarse.txt`
 
 The finding is not "2K needs a bigger chip". It is that **token count decides, and resolution only
 sets the token count through the patch size**. A detector that looks at a 2K image at patch 32 sees
-the same pixels as one at patch 16 with a quarter of the tokens — and fits a 60 W module at 38 fps
-where the fine-patch version does not fit at all. For a retrofit, that is the whole design lever:
+the same pixels as one at patch 16 with a quarter of the tokens — and reaches 24.5 fps on a 60 W
+module, short of 30 fps at the assumed MFU and passing at the optimistic end of the band, where the
+fine-patch version does not come close. For a retrofit, that is the whole design lever:
 choose the patch size for the task (lane geometry, lead vehicles, signs), not for the sensor's spec
 sheet.
 

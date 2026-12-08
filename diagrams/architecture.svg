@@ -36,10 +36,10 @@
     <text x="56" y="384">2,688 tokens → compress to 256</text>
 
     <rect x="40" y="452" width="420" height="136" rx="8" fill="#e8f0e6" stroke="#3f7a44"/>
-    <text x="56" y="478" font-size="14" font-weight="600">generator — conditional MeanFlow DiT, 45.6M</text>
-    <text x="56" y="502">8-frame chunk · 512×288 · NFE 2 · 77 ms (AGX Orin)</text>
+    <text x="56" y="478" font-size="14" font-weight="600">generator — conditional MeanFlow DiT, 48M</text>
+    <text x="56" y="502">8-frame chunk · 512×288 · NFE 2 (timing: evidence/budget-*.txt)</text>
     <text x="56" y="524">seed: previous chunk + noise</text>
-    <text x="56" y="546">decoder: TAESD, 5.8 ms</text>
+    <text x="56" y="546">decoder: TAESD</text>
     <text x="56" y="568" fill="#7a3a20">the expensive, plausible, sometimes-invented layer</text>
 
     <rect x="520" y="452" width="360" height="136" rx="8" fill="#f2efe6" stroke="#8a7a3a"/>

@@ -14,8 +14,9 @@ verify the part before it goes in the car.
 | NVMe SSD | A | ≥ 1 TB, ≥ 1 DWPD endurance, 0-70 °C rated | any reputable OEM | write the 10-minute ring buffer continuously for 24 h |
 | active cooler | A | ≥ 60 W dissipation at ≤ 0.35 °C/W, dust-filtered | 92 mm blower + duct | measure junction temperature at max ambient |
 
-Do not select on peak TOPS alone: `evidence/budget-legacy-base.txt` shows Orin NX passing the frame-rate
-check and failing the latency check at the same resolution. Pick on the pipeline column.
+Do not select on peak TOPS alone: `evidence/budget-legacy-base.txt` shows Orin NX passing at the
+assumed MFU while its latency verdict flips at the pessimistic end of the band (208 ms nominal, up to
+347 ms), and Thor failing the 150 W rail. Pick on the pipeline column and its band.
 
 ## Sensing and vehicle taps (read-only)
 
