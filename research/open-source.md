@@ -24,6 +24,11 @@ commit that was current on 2026-12-08, so a build can pin exactly what was revie
 | O16 | LIO-SAM: lidar-inertial odometry and mapping | https://github.com/TixiaoShan/LIO-SAM | BSD-3-Clause | 0be1fbe | the GNSS-denied fallback in docs/13 §2 |
 | O18 | Autoware Universe: full-stack ADAS/AD reference | https://github.com/autowarefoundation/autoware_universe | Apache-2.0 | 0c00557 | compared in research/open-source-driving.md §2; no code taken |
 | O19 | Apollo: full-stack AD reference | https://github.com/ApolloAuto/apollo | Apache-2.0 | d53aa3d | map-ROI and sparse-pillar patterns, research/open-source-driving.md §2 |
+| O20 | torchao: quantisation for PyTorch | https://github.com/pytorch/ao | BSD-3-Clause | 5832496 | INT4/FP8 savings cited in research/open-source-driving.md §3 |
+| O21 | ToMe: token merging | https://github.com/facebookresearch/ToMe | CC BY-NC 4.0 | af95e4b | NOT usable in a commercial retrofit; the MIT reimplementation `tomesd` is |
+| O22 | tomesd: token merging for diffusion | https://github.com/dbolya/tomesd | MIT | 27a14a3 | the licence-clean token-merging path |
+| O23 | Sana: few-step diffusion | https://github.com/NVlabs/Sana | Apache-2.0 | f348d41 | the distillation target shape |
+| O24 | NVIDIA Model Optimizer: pruning and quantisation | https://github.com/NVIDIA/Model-Optimizer | Apache-2.0 | aed25ca | the pruning ceiling cited in §3 |
 | O17 | TypeSafe "System One" models (Jev): calibrated, typed decisions — adapter only; the model is a hosted service described at https://typesafe.ai/blog/introducing-system-one-models-and-jev | https://github.com/typesafe-ai/system-one-adapter-python | MIT | e1d4cc9 | evaluated as a judgment layer, not a perception or control component (docs/13 §3) |
 
 ## Licences that constrain what this project may become

@@ -90,6 +90,25 @@ Measured on `configs/`, AGX Orin, 512×288, 8-frame chunk, NFE 2 (`evidence/comp
 On Orin NX the same knobs move 85 ms (94 fps) to 31 ms (255 fps) with both. That is the difference
 between "the cheap module cannot hold 24 fps" and "it can".
 
+### What the tooling itself reports
+
+Our numbers are arithmetic on a model we invented; these are the same knobs measured by the projects
+that ship them, with the licence that decides whether a retrofit may use them at all:
+
+| tool | licence | stated saving | usable here? |
+|---|---|---|---|
+| torchao (pytorch/ao) | BSD-3 | INT4 1.73× inference, 65 % less memory (Gemma 3 12B, H100); diffusion FP8 1.54× (Flux.1-Dev) | yes, but our kernels are INT8 — an INT4 claim would need a new kernel |
+| ToMe (facebookresearch/ToMe) | **CC BY-NC 4.0** | 2-3× faster ViT evaluation | **no** for anything sold — non-commercial licence |
+| ToMeSD (dbolya/tomesd) | MIT | 1.21-2.03× faster, 1.14-5.68× less memory on SD 1.5 @ 512² | yes; the licence that ToMe lacks |
+| Sana (NVlabs/Sana) | Apache-2.0 | two-step 1024×1024 in 0.24 s (1.6B) | yes, as the distillation target shape |
+| NVIDIA Model Optimizer pruning | Apache-2.0 | about one-third parameter reduction recoverable; above 50 % "difficult to recover" | yes — this is the honest ceiling for keep/depth |
+| AWQ (mit-han-lab/llm-awq) | MIT | 2.7× decoding on RTX 4090, 2.9× on Jetson Orin (LLaMA 3 8B) | not for vision; listed because the Orin number is the closest published edge datapoint |
+| Hailo-8 / RK3588 model zoos | MIT / Apache-2.0 | 26 TOPS / 6 TOPS hardware rating; no saving vs GPU stated | possible second NPU; operator coverage is the constraint |
+
+The pruning ceiling is the important one: keep 0.6 plus depth 0.7 is roughly a one-third reduction
+of executed work, which is exactly the range the tooling vendors call recoverable after distillation
+— and our numbers say the same thing from the other side (the E6 loop tolerates it).
+
 ## 4. Why compaction is a control result, not a benchmark result (evidence/sim.txt scene 8)
 
 A faster model is not a smaller number; it is a shorter delay inside a feedback loop. `tools/sim.mjs`
