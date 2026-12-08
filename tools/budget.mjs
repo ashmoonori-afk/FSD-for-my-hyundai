@@ -5,18 +5,22 @@
  * Everything here is arithmetic on the config, not a borrowed measurement:
  *
  *   work per chunk   F = 2 · P · T · NFE            (linear layers, P parameters, T tokens)
- *                      + 4 · L · d · T²              (self-attention, L layers of width d)
+ *                      + 4 · L · d · T² · NFE        (self-attention, L layers of width d; every
+ *                                                    evaluation is a full forward pass, no cache)
  *   bytes per chunk  B = P · bytes_per_param · NFE  (weights, streamed once per step)
  *                      + T · d · 2 · 2               (activations in and out, fp16)
  *   time per chunk   t = max( F / (mfu · peak), B / (util · bandwidth) )
  *
  * mfu (model FLOPs utilisation) is an assumption, not a fact: it is printed with every run and
- * swept ±2× so the verdict can be read as a band. If a candidate passes only at the optimistic end,
- * that is stated, not hidden.
+ * swept ±2×, and every check is re-run at both ends of that band. A check whose verdict differs
+ * between the ends is flagged as unstable next to the verdict.
  *
- * Peak figures are vendor "AI TOPS" numbers, which NVIDIA publishes with sparsity. Every candidate,
- * and the reference point for the band, uses the same convention; --dense halves every peak and
- * returns identical verdicts, which is checked by the build rather than asserted.
+ * Sustained frame rate assumes one module runs encoder, generator and decoder back to back for each
+ * chunk, with no overlap between stages. The generator-only rate is reported separately.
+ *
+ * Peak figures are vendor "AI TOPS" numbers, which NVIDIA publishes with sparsity. Every candidate
+ * uses the same convention. --dense halves every peak: that is a different absolute assumption, and
+ * it can change verdicts (evidence/budget-dense.txt).
  *
  * Usage: node tools/budget.mjs --config configs/legacy-base.json [--json] [--dense]
  */
@@ -43,12 +47,33 @@ function req(obj, key, where) {
   return obj[key];
 }
 
-function positive(value, where) {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) {
-    throw new BudgetError("INVALID_VALUE", `${where} must be a positive number, got ${JSON.stringify(value)}`);
+// Inputs must already be JSON numbers: a string like "12" would otherwise concatenate later.
+function positive(value, where, integer = false) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || (integer && !Number.isInteger(value))) {
+    throw new BudgetError("INVALID_VALUE", `${where} must be a positive ${integer ? "integer" : "number"}, got ${JSON.stringify(value)}`);
   }
-  return n;
+  return value;
+}
+
+function finite(value, where) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new BudgetError("INVALID_VALUE", `${where} must be a number, got ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+function nonNegative(value, where) {
+  if (value === undefined) return;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new BudgetError("INVALID_VALUE", `${where} must be a non-negative number, got ${JSON.stringify(value)}`);
+  }
+}
+
+function object(value, where) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new BudgetError("INVALID_VALUE", `${where} must be an object`);
+  }
+  return value;
 }
 
 export function loadConfig(path) {
@@ -76,48 +101,56 @@ function normalize(raw, where) {
     throw new BudgetError("INVALID_CAMERAS", "config.cameras must be a non-empty array");
   }
   for (const [i, c] of cameras.entries()) {
-    positive(c.w, `config.cameras[${i}].w`);
-    positive(c.h, `config.cameras[${i}].h`);
+    if (c === null || typeof c !== "object") throw new BudgetError("INVALID_CAMERAS", `config.cameras[${i}] must be an object`);
+    positive(c.w, `config.cameras[${i}].w`, true);
+    positive(c.h, `config.cameras[${i}].h`, true);
     positive(c.fps, `config.cameras[${i}].fps`);
   }
 
-  const display = req(raw, "display", "config");
-  positive(display.w, "config.display.w");
-  positive(display.h, "config.display.h");
+  const display = object(req(raw, "display", "config"), "config.display");
+  positive(display.w, "config.display.w", true);
+  positive(display.h, "config.display.h", true);
   positive(display.fps, "config.display.fps");
 
-  const render = req(raw, "render", "config");
-  positive(render.chunk_frames, "config.render.chunk_frames");
-  positive(render.nfe, "config.render.nfe");
+  const render = object(req(raw, "render", "config"), "config.render");
+  positive(render.chunk_frames, "config.render.chunk_frames", true);
+  positive(render.nfe, "config.render.nfe", true);
   positive(render.params_m, "config.render.params_m");
-  positive(render.dim, "config.render.dim");
-  positive(render.layers, "config.render.layers");
+  positive(render.dim, "config.render.dim", true);
+  positive(render.layers, "config.render.layers", true);
+  if (render.patch !== undefined) positive(render.patch, "config.render.patch", true);
   const mfu = positive(render.mfu, "config.render.mfu");
   if (mfu > 1) throw new BudgetError("INVALID_VALUE", "config.render.mfu must be <= 1");
 
-  const encoder = req(raw, "encoder", "config");
+  const encoder = object(req(raw, "encoder", "config"), "config.encoder");
   positive(encoder.params_m, "config.encoder.params_m");
-  positive(encoder.input_w, "config.encoder.input_w");
-  positive(encoder.input_h, "config.encoder.input_h");
+  positive(encoder.input_w, "config.encoder.input_w", true);
+  positive(encoder.input_h, "config.encoder.input_h", true);
   positive(encoder.hz, "config.encoder.hz");
-  positive(encoder.patch, "config.encoder.patch");
+  positive(encoder.patch, "config.encoder.patch", true);
 
-  const decoder = req(raw, "decoder", "config");
+  const decoder = object(req(raw, "decoder", "config"), "config.decoder");
   positive(decoder.params_m, "config.decoder.params_m");
   positive(decoder.upsample_touches ?? 4, "config.decoder.upsample_touches");
 
-  const power = req(raw, "power", "config");
+  const power = object(req(raw, "power", "config"), "config.power");
   positive(power.dcdc_eff, "config.power.dcdc_eff");
   if (power.dcdc_eff > 1) throw new BudgetError("INVALID_VALUE", "config.power.dcdc_eff must be <= 1");
+  positive(req(power, "rail_max_w", "config.power"), "config.power.rail_max_w");
+  for (const k of ["peripherals_w", "standby_w", "battery_wh"]) nonNegative(power[k], `config.power.${k}`);
 
-  const thermal = req(raw, "thermal", "config");
+  const thermal = object(req(raw, "thermal", "config"), "config.thermal");
   positive(thermal.theta_ja, "config.thermal.theta_ja");
+  const tj = finite(req(thermal, "junction_max_c", "config.thermal"), "config.thermal.junction_max_c");
+  const ta = finite(req(thermal, "ambient_max_c", "config.thermal"), "config.thermal.ambient_max_c");
+  if (tj <= ta) throw new BudgetError("INVALID_VALUE", "config.thermal.junction_max_c must exceed ambient_max_c");
 
   const hardware = req(raw, "hardware", "config");
   if (!Array.isArray(hardware) || hardware.length === 0) {
     throw new BudgetError("INVALID_HARDWARE", "config.hardware must be a non-empty array");
   }
   for (const [i, h] of hardware.entries()) {
+    object(h, `config.hardware[${i}]`);
     positive(h.tops_int8, `config.hardware[${i}].tops_int8`);
     positive(h.bw_gbs, `config.hardware[${i}].bw_gbs`);
     positive(h.power_w, `config.hardware[${i}].power_w`);
@@ -150,11 +183,13 @@ export function workOf(cfg) {
   const patch = render.patch ?? PATCH_DEFAULT;
   const tokens = Math.ceil(display.w / patch) * Math.ceil(display.h / patch) * frames;
   const linear = 2 * render.params_m * 1e6 * tokens * render.nfe;
-  const attn = 4 * render.layers * render.dim * tokens * tokens;
+  const attn = 4 * render.layers * render.dim * tokens * tokens * render.nfe;
   const genFlops = linear + attn;
 
-  // vision encoder: a ViT over patch tokens, once per camera per frame
-  const encTokens = Math.ceil(encoder.input_w / encoder.patch) * Math.ceil(encoder.input_h / encoder.patch) * cameras.length * frames;
+  // vision encoder: a ViT over patch tokens, run encoder.hz times a second per camera. A chunk
+  // spans frames / display.fps seconds, so it pays for that share of encodes (an average).
+  const encodesPerCamera = (encoder.hz * frames) / display.fps;
+  const encTokens = Math.ceil(encoder.input_w / encoder.patch) * Math.ceil(encoder.input_h / encoder.patch) * cameras.length * encodesPerCamera;
   const encFlops = 2 * encoder.params_m * 1e6 * encTokens;
 
   // decoder: a convolutional upsampler. Its weights act on latent cells, not on output pixels —
@@ -201,46 +236,55 @@ export function evaluate(cfg) {
   const overlayMs = cfg.stages.overlay ?? 4;
   const scanoutMs = cfg.stages.scanout ?? 20;
 
+  const frames = cfg.render.chunk_frames;
+  // Bytes the requested cadence needs, not the bytes of a chunk stretched to fit the bandwidth.
+  const bwNeed = (work.bytes * cfg.display.fps) / frames / 1e9;
+
   const rows = cfg.hardware.map((hw) => {
     const peak = hw.tops_int8 * (dense ? 0.5 : 1);
-    const chunkAt = (m) => {
-      const compute = (work.genFlops / (m * peak * 1e12)) * 1000;
-      const memory = (work.bytes / (BW_UTIL * hw.bw_gbs * 1e9)) * 1000;
-      return Math.max(compute, memory);
+    const memoryMs = (work.bytes / (BW_UTIL * hw.bw_gbs * 1e9)) * 1000;
+    const at = (m) => {
+      const ms = (flops) => (flops / (m * peak * 1e12)) * 1000;
+      const chunkMs = Math.max(ms(work.genFlops), memoryMs);
+      const encoderMs = ms(work.encoderFlops);
+      const decoderMs = ms(work.decoderFlops);
+      const condMs = Math.max(2, encoderMs * 0.2);
+      const pipelineMs = exposureMs + captureMs + preprocessMs + encoderMs + condMs + chunkMs + decoderMs + overlayMs + scanoutMs;
+      const fps = (frames * 1000) / (encoderMs + chunkMs + decoderMs);
+      return { chunkMs, encoderMs, decoderMs, pipelineMs, fps, generatorFps: (frames * 1000) / chunkMs };
     };
-    const chunkMs = chunkAt(mfu);
-    const chunkLo = chunkAt(sensitivity[2]);   // optimistic: higher mfu
-    const chunkHi = chunkAt(sensitivity[0]);   // pessimistic: half the mfu
-
-    const encoderMs = (work.encoderFlops / (mfu * peak * 1e12)) * 1000;
-    const decoderMs = (work.decoderFlops / (mfu * peak * 1e12)) * 1000;
-    const condMs = Math.max(2, encoderMs * 0.2);
-    const pipelineMs = exposureMs + captureMs + preprocessMs + encoderMs + condMs + chunkMs + decoderMs + overlayMs + scanoutMs;
-    const fpsCapable = (cfg.render.chunk_frames * 1000) / chunkMs;
-    const fpsLo = (cfg.render.chunk_frames * 1000) / chunkHi;
-    const fpsHi = (cfg.render.chunk_frames * 1000) / chunkLo;
-    const bwNeed = work.bytes / (chunkMs / 1000) / 1e9;
+    const nominal = at(mfu);
+    const pessimistic = at(sensitivity[0]);
+    const optimistic = at(sensitivity[2]);
 
     const pDissipated = hw.power_w + periphW * 0.5;
     const thetaNeeded = (cfg.thermal.junction_max_c - cfg.thermal.ambient_max_c) / pDissipated;
+    const railW = (hw.power_w + periphW) / cfg.power.dcdc_eff;
 
-    const checks = {
-      fps: fpsCapable >= cfg.display.fps,
-      latency: pipelineMs <= 250,
+    const checksAt = (s) => ({
+      fps: s.fps >= cfg.display.fps,
+      latency: s.pipelineMs <= 250,
       memory: memoryGb <= hw.memory_gb,
       bandwidth: bwNeed <= hw.bw_gbs * BW_UTIL,
       thermal: cfg.thermal.theta_ja <= thetaNeeded,
-    };
+      power: railW <= cfg.power.rail_max_w,
+    });
+    const checks = checksAt(nominal);
+    const lo = checksAt(pessimistic), hi = checksAt(optimistic);
 
     return {
       id: hw.id, derived: hw.derived === true,
-      chunkMs: round(chunkMs), chunkLo: round(chunkLo), chunkHi: round(chunkHi),
-      fpsCapable: round(fpsCapable), fpsRange: [round(fpsLo), round(fpsHi)],
-      encoderMs: round(encoderMs, 1), decoderMs: round(decoderMs, 1), pipelineMs: round(pipelineMs),
+      chunkMs: round(nominal.chunkMs), chunkLo: round(optimistic.chunkMs), chunkHi: round(pessimistic.chunkMs),
+      generatorFps: round(nominal.generatorFps),
+      fpsCapable: round(nominal.fps), fpsRange: [round(pessimistic.fps), round(optimistic.fps)],
+      encoderMs: round(nominal.encoderMs, 1), decoderMs: round(nominal.decoderMs, 1), pipelineMs: round(nominal.pipelineMs),
+      pipelineRange: [round(optimistic.pipelineMs), round(pessimistic.pipelineMs)],
       bwNeed: round(bwNeed, 1), bwHave: hw.bw_gbs,
       memoryNeed: round(memoryGb, 2), memoryHave: hw.memory_gb,
       thetaNeed: round(thetaNeeded, 3), thetaHave: cfg.thermal.theta_ja,
+      railW: round(railW), railMax: cfg.power.rail_max_w,
       checks, fail: Object.entries(checks).filter(([, v]) => !v).map(([k]) => k),
+      unstable: Object.keys(checks).filter((k) => lo[k] !== hi[k]),
     };
   });
 
@@ -282,25 +326,29 @@ function render(cfg, res) {
   L.push("derivation (all of it arithmetic on this config; nothing borrowed)");
   L.push(`  tokens/chunk T = ${a.tokens} (patch ${a.patch})`);
   L.push(`  generator  linear 2·P·T·NFE  = ${a.linearTflop} TFLOP`);
-  L.push(`             attention 4·L·d·T² = ${a.attentionTflop} TFLOP`);
-  L.push(`  encoder    2·P·T (all cams) = ${a.encoderTflop} TFLOP`);
+  L.push(`             attention 4·L·d·T²·NFE = ${a.attentionTflop} TFLOP`);
+  L.push(`  encoder    2·P·T at ${cfg.encoder.hz} Hz (all cams) = ${a.encoderTflop} TFLOP`);
   L.push(`  decoder    2·P·latent cells = ${a.decoderTflop} TFLOP`);
   L.push(`  total                        = ${a.totalTflop} TFLOP per chunk`);
   L.push(`  weights ${a.weightsMb} MB + activations ${a.activationsMb} MB per chunk`);
   L.push(`  MFU ${a.mfu} assumed (band ${a.mfuBand[0]}-${a.mfuBand[1]}), bandwidth utilisation ${a.bandwidthUtil}`);
   L.push(`  peak convention ${a.peakConvention} for every candidate${a.dense ? " — this run is the dense-equivalent check" : ""}`);
   L.push(`  contract chunk age (per-frame conditioning): ${a.chunkAgeMs} ms`);
+  L.push("  fps = sustained rate with encoder, generator and decoder run back to back on one module; gen fps = generator alone");
+  L.push(`  bw = GB/s needed at ${cfg.display.fps} fps / usable GB/s; rail W = module + peripherals after DC-DC loss / rail ceiling`);
   L.push("");
-  const head = ["hardware", "chunk", "kfps", "pipeline", "bw GB/s", "mem GB", "theta", "verdict"];
+  const head = ["hardware", "chunk", "fps", "gen fps", "pipeline", "bw GB/s", "mem GB", "theta", "rail W", "verdict"];
   const rows = res.rows.map((r) => [
     `${r.id}${r.derived ? "*" : ""}`,
     `${w(r.chunkMs, 0)} ms`,
     w(r.fpsCapable, 0),
+    w(r.generatorFps, 0),
     `${w(r.pipelineMs, 0)} ms`,
-    `${w(r.bwNeed, 1)}/${w(r.bwHave, 0)}`,
+    `${w(r.bwNeed, 1)}/${w(r.bwHave * a.bandwidthUtil, 0)}`,
     `${w(r.memoryNeed, 1)}/${w(r.memoryHave, 0)}`,
     `${w(r.thetaNeed, 2)}/${w(r.thetaHave, 2)}`,
-    r.fail.length === 0 ? "PASS" : `FAIL ${r.fail.join(",")}`,
+    `${w(r.railW, 0)}/${w(r.railMax, 0)}`,
+    (r.fail.length === 0 ? "PASS" : `FAIL ${r.fail.join(",")}`) + (r.unstable.length ? ` (flips in MFU band: ${r.unstable.join(",")})` : ""),
   ]);
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => String(r[i]).length)));
   const line = (cells) => cells.map((c, i) => String(c).padEnd(widths[i])).join("  ").trimEnd();
@@ -309,16 +357,19 @@ function render(cfg, res) {
   for (const r of rows) L.push(line(r));
   L.push("");
   L.push("sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict");
-  for (const r of res.rows) L.push(`  ${r.id}: ${w(r.chunkHi, 0)} ms / ${w(r.chunkLo, 0)} ms per chunk  →  ${w(r.fpsRange[0], 0)}-${w(r.fpsRange[1], 0)} fps`);
+  for (const r of res.rows) L.push(`  ${r.id}: ${w(r.chunkHi, 0)} ms / ${w(r.chunkLo, 0)} ms per chunk  →  ${w(r.fpsRange[0], 0)}-${w(r.fpsRange[1], 0)} fps, pipeline ${w(r.pipelineRange[1], 0)}-${w(r.pipelineRange[0], 0)} ms`);
   L.push("");
   L.push(`power: worst case ${res.power.worstDrawW} W at the load, ${res.power.worstRailW} W on the 12 V rail` +
     (res.power.parkedHours ? `; ${res.power.parkedHours} h parked on an ${cfg.power.battery_wh} Wh battery` : "") +
     (res.power.idleHours ? `; ${res.power.idleHours} h on standby` : ""));
   if (res.rows.some((r) => r.derived)) L.push("* derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.");
   const failed = res.rows.filter((r) => r.fail.length > 0);
-  L.push(failed.length === 0
-    ? "verdict: every candidate clears every check at this resolution"
-    : `verdict: ${failed.length} of ${res.rows.length} candidates fail; see the failing column per row`);
+  const unstable = res.rows.filter((r) => r.unstable.length > 0).length;
+  L.push((failed.length === 0
+    ? "verdict: every candidate clears every check at the assumed MFU"
+    : `verdict: ${failed.length} of ${res.rows.length} candidates fail; see the failing column per row`) +
+    (unstable ? `; ${unstable} verdict(s) flip inside the MFU band` : ""));
+  L.push("A hardware FAIL is a model result, not a CLI error: the exit code stays 0. A malformed config exits 2.");
   return L.join("\n");
 }
 

@@ -9,6 +9,9 @@
 import { EKF, inv, mul } from "./ekf.mjs";
 import { stanley, aeb, ldw, longitudinal, steeringEntropy, DEFAULT_PARAMS, pathSample } from "./control.mjs";
 import { runEstimator, runTracking, runAeb, roadPath, runClosedLoop, runDualChannel, runLaneFilter, runE6 } from "./sim.mjs";
+import { loadConfig, workOf, evaluate } from "./budget.mjs";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 let failures = 0;
 function check(name, condition, detail) {
@@ -139,6 +142,34 @@ const seam = new EKF({ x0: [0, 0, 0, 5, 0, 0, 0], p0: [4, 4, 0.01, 1, 0.01, 0.01
 seam.x[2] = Math.PI - 0.01;
 const lm = seam.landmark(10, -Math.PI + 0.01, 10, 0, 0.3, 0.02);
 check("a landmark across the ±π bearing seam is accepted, not gated", lm.accepted === true, JSON.stringify(lm));
+
+console.log("budget");
+const base = () => loadConfig("configs/legacy-base.json");
+const withNfe = (n) => { const c = base(); c.render.nfe = n; return workOf(c); };
+check("a second generator evaluation doubles attention as well as linear work", Math.abs(withNfe(2).genFlops / withNfe(1).genFlops - 2) < 1e-12, `${withNfe(2).genFlops / withNfe(1).genFlops}`);
+const encPerSecond = (hz) => { const c = base(); c.encoder.hz = hz; return workOf(c).encoderFlops * c.display.fps / c.render.chunk_frames; };
+check("encoder work per second follows encoder.hz", Math.abs(encPerSecond(15) / encPerSecond(1) - 15) < 1e-9, `${encPerSecond(15) / encPerSecond(1)}`);
+const slowDecoder = base(); slowDecoder.decoder.params_m = 35; slowDecoder.display.fps = 90;
+const agxSlow = evaluate(slowDecoder).rows.find((r) => r.id === "agx-orin-64");
+check("the frame-rate check counts encoder and decoder time, not the generator alone", agxSlow.checks.fps === false && agxSlow.fpsCapable < 90, JSON.stringify({ fps: agxSlow.fpsCapable, gen: agxSlow.generatorFps }));
+const nx = evaluate(base()).rows.find((r) => r.id === "orin-nx-16");
+check("a verdict that flips inside the MFU band is flagged", nx.fail.length === 0 && nx.unstable?.includes("latency"), JSON.stringify({ fail: nx.fail, unstable: nx.unstable }));
+const thorRows = evaluate(loadConfig("configs/legacy-thor.json")).rows;
+check("a module over the 150 W rail ceiling fails the power check", thorRows.find((r) => r.id.startsWith("thor")).fail.includes("power"), JSON.stringify(thorRows.map((r) => [r.id, r.railW, r.fail])));
+const cli = (mutate) => {
+  const c = JSON.parse(readFileSync("configs/legacy-base.json", "utf8")); mutate(c);
+  const p = spawnSync(process.execPath, ["tools/budget.mjs", "--config", "/dev/stdin"], { input: JSON.stringify(c), encoding: "utf8" });
+  return { status: p.status, err: p.stderr.trim().split("\n")[0] };
+};
+for (const [name, mutate] of [
+  ["a string power figure", (c) => { c.power.peripherals_w = "12"; }],
+  ["a missing junction limit", (c) => { delete c.thermal.junction_max_c; }],
+  ["a null camera", (c) => { c.cameras[0] = null; }],
+  ["a fractional chunk length", (c) => { c.render.chunk_frames = 7.5; }],
+]) {
+  const r = cli(mutate);
+  check(`${name} is a named config error (exit 2)`, r.status === 2 && r.err.startsWith("budget: "), JSON.stringify(r));
+}
 
 console.log("mathematics");
 const A = [[4, 7], [2, 6]];
