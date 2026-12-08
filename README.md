@@ -34,10 +34,11 @@ drivers and no head-unit app.
 - **The safety mechanisms in [docs/10](docs/10-actuation-safety.md) are proposed, not implemented
   or tested**: no gate firmware, no driver-override input, no supervisory state machine, no connected
   sensor.
-- **Simulator results are one seeded run each.** In the closed-loop scene the estimator's health guard
-  turns assist off much of the time; with the calibrated sensor set the simulated car leaves the road
-  ([paper §7.3](paper/legacy-reality-view.pdf)), and the dual-channel monitor raises a false alarm before its GNSS
-  cut. The AEB scene avoids contact for 15 s but ends with the car still
+- **Simulator results are one seeded run each.** In the closed-loop scene every heading source from 3°
+  to 0.2° ends within 0.4 m of the path, and the dual-channel monitor alarms 3 s after its GNSS cut
+  and keeps the surviving channel ([paper §7](paper/legacy-reality-view.pdf)). An earlier filter, with
+  the yaw-rate process noise 30x too small, showed the opposite (the car left the road, the monitor
+  alarmed before the cut); the paper keeps that result marked as superseded. The AEB scene avoids contact for 15 s but ends with the car still
   moving, so it does not show a complete stop.
 - No public-road or physical safety validation of any kind. Korean road law restricts video the
   driver can see while driving ([docs/06](docs/06-safety-legal.md)).
@@ -48,8 +49,8 @@ Requires Node.js 22 or newer. No `npm install`, build step, GPU, model download,
 vehicle connection.
 
 ```bash
-git clone https://github.com/ashmoonori-afk/legacy-reality-view.git
-cd legacy-reality-view
+git clone https://github.com/ashmoonori-afk/FSD-for-my-hyundai.git
+cd FSD-for-my-hyundai
 node --version                                         # v22 or newer
 node tools/sim.mjs                                     # seven text scenarios
 node tools/test.mjs                                    # assertions; a FAIL line names what broke
