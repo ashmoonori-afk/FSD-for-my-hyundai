@@ -19,6 +19,9 @@ export const DEFAULT_PARAMS = {
   accelMin: -4.0, accelMax: 2.0,
   jerkMax: 3.0,
   headwayTime: 1.2,         // s, longitudinal feed-forward horizon
+  laneCap: 0.7,             // max authority of the covariance-scheduled pursuit (docs/09 §1a)
+  laneRefLat: 0.3,          // m, the lateral σ at which authority halves
+  laneRefPsi: (2 * Math.PI) / 180,  // rad, the heading σ at which authority halves
   ttcWarn: 2.5,             // s
   ttcBrake: 1.6,            // s
   standstillGap: 2.0,       // m

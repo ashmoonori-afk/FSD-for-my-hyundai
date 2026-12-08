@@ -1,0 +1,178 @@
+{
+  "schema": "lrv-log/1",
+  "version": "0.1.0",
+  "started_iso": "2026-12-08T07:51:02.091Z",
+  "closed_iso": "2026-12-08T07:51:02.200Z",
+  "duration_ms": 6980,
+  "config": {
+    "dir": "evidence/logs/test-01",
+    "maxSegmentBytes": 32768,
+    "maxSegments": 8,
+    "maxQueue": 2048,
+    "privacy": {
+      "storeImages": false
+    },
+    "clock": {
+      "source": "simulated",
+      "driftPpm": 0
+    },
+    "sensors": [
+      {
+        "id": "gnss",
+        "hz": 1
+      },
+      {
+        "id": "wheel",
+        "hz": 50
+      },
+      {
+        "id": "gyro",
+        "hz": 50
+      },
+      {
+        "id": "vision",
+        "hz": 16
+      },
+      {
+        "id": "lane",
+        "hz": 16
+      },
+      {
+        "id": "lead",
+        "hz": 10
+      },
+      {
+        "id": "control",
+        "hz": 50
+      }
+    ]
+  },
+  "sensors": [
+    {
+      "id": "gnss",
+      "hz": 1
+    },
+    {
+      "id": "wheel",
+      "hz": 50
+    },
+    {
+      "id": "gyro",
+      "hz": 50
+    },
+    {
+      "id": "vision",
+      "hz": 16
+    },
+    {
+      "id": "lane",
+      "hz": 16
+    },
+    {
+      "id": "lead",
+      "hz": 10
+    },
+    {
+      "id": "control",
+      "hz": 50
+    }
+  ],
+  "privacy": {
+    "storeImages": false
+  },
+  "clock": {
+    "source": "simulated",
+    "driftPpm": 0,
+    "t0_mono_ns": 0,
+    "offset_unix_ns": 1796716262091000000,
+    "drift_ppm": 0
+  },
+  "segments": [
+    {
+      "seg": 1,
+      "count": 170,
+      "bytes": 32816,
+      "first_seq": 0,
+      "last_seq": 169
+    },
+    {
+      "seg": 2,
+      "count": 167,
+      "bytes": 32789,
+      "first_seq": 170,
+      "last_seq": 336
+    },
+    {
+      "seg": 3,
+      "count": 167,
+      "bytes": 32819,
+      "first_seq": 337,
+      "last_seq": 503
+    },
+    {
+      "seg": 4,
+      "count": 167,
+      "bytes": 32851,
+      "first_seq": 504,
+      "last_seq": 670
+    },
+    {
+      "seg": 5,
+      "count": 167,
+      "bytes": 32776,
+      "first_seq": 671,
+      "last_seq": 837
+    },
+    {
+      "seg": 6,
+      "count": 167,
+      "bytes": 32779,
+      "first_seq": 838,
+      "last_seq": 1004
+    },
+    {
+      "seg": 7,
+      "count": 167,
+      "bytes": 32883,
+      "first_seq": 1005,
+      "last_seq": 1171
+    },
+    {
+      "seg": 8,
+      "count": 166,
+      "bytes": 32816,
+      "first_seq": 1172,
+      "last_seq": 1337
+    },
+    {
+      "seg": 9,
+      "count": 23,
+      "bytes": 4737,
+      "first_seq": 1338,
+      "last_seq": 1360
+    }
+  ],
+  "window": {
+    "first_t_ns": 860000000,
+    "last_t_ns": 6980000000
+  },
+  "stats": {
+    "records": 1361,
+    "bytes": 267266,
+    "segments": 9,
+    "dropped": 0,
+    "started": "2026-12-08T07:51:02.091Z",
+    "records_on_disk": 1191,
+    "dropped_segments": 1,
+    "counts": {
+      "wheel": 350,
+      "gyro": 350,
+      "gnss": 7,
+      "vision": 117,
+      "lane": 117,
+      "lead": 70,
+      "control": 350
+    },
+    "drops": {}
+  }
+}

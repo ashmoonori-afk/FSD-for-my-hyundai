@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "description": "The same loop, tuned on recorded shadow logs instead of simulator scenes. A log supplies conditions, not outcomes: the metric is predictedCrossTrackRms, produced by replaying each sampled lane state through the project's kinematic plant with the candidate policy.",
+  "metrics": [
+    { "id": "crossTrackRms", "unit": "m", "direction": "min", "note": "for log scenes this is predictedCrossTrackRms — a prediction, not a measurement" },
+    { "id": "maxCrossTrack", "unit": "m", "direction": "min", "note": "worst predicted excursion across the sampled conditions" },
+    { "id": "minGap", "unit": "m", "direction": "max", "note": "unused by log-only corpora" },
+    { "id": "collisions", "count": true, "direction": "min", "note": "a log cannot produce a collision; the gate still requires zero" }
+  ],
+  "gate": { "maxCrossTrack": 2.0, "collisions": 0 },
+  "rounds": 2,
+  "scenes": [
+    { "id": "log-train-01", "kind": "log", "split": "train", "dir": "evidence/logs/train-01", "args": { "stride": 40, "maxConditions": 25 } },
+    { "id": "log-test-01", "kind": "log", "split": "test", "dir": "evidence/logs/test-01", "args": { "stride": 40, "maxConditions": 25 } }
+  ],
+  "space": {
+    "laneCap": [0.4, 0.55, 0.7],
+    "laneRefLat": [0.3, 0.5],
+    "laneRefPsi": [0.035]
+  }
+}

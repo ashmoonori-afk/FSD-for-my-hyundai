@@ -29,7 +29,7 @@ const gauss = (r) => {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 };
 
-export function generate(dir, { seconds = 20, seed = 3, radius = 120, speed = 12, gapAtSeconds = null, gapSeconds = 0 } = {}) {
+export function generate(dir, { seconds = 20, seed = 3, radius = 120, speed = 12, gapAtSeconds = null, gapSeconds = 0, omit = [] } = {}) {
   const r = rng(seed);
   let clockNs = 0;
   const logger = openLogger(
@@ -70,20 +70,20 @@ export function generate(dir, { seconds = 20, seed = 3, radius = 120, speed = 12
 
     const inGap = gapAtSeconds !== null && k * dt >= gapAtSeconds && k * dt < gapAtSeconds + gapSeconds;
     if (!inGap) {
-      logger.enqueue("wheel", { v: v + gauss(r) * 0.05, sigma: 0.15, t_src_ns: tSrc });
-      logger.enqueue("gyro", { r: v / radius + 0.004 + gauss(r) * 0.005, sigma: 0.0087, t_src_ns: tSrc });
+      if (!omit.includes("wheel")) logger.enqueue("wheel", { v: v + gauss(r) * 0.05, sigma: 0.15, t_src_ns: tSrc });
+      if (!omit.includes("gyro")) logger.enqueue("gyro", { r: v / radius + 0.004 + gauss(r) * 0.005, sigma: 0.0087, t_src_ns: tSrc });
     }
-    if (k % 50 === 0) logger.enqueue("gnss", { px: px + gauss(r) * 1.5, py: py + gauss(r) * 1.5, sigma: 1.5, t_src_ns: tSrc });
+    if (k % 50 === 0) if (!omit.includes("gnss")) logger.enqueue("gnss", { px: px + gauss(r) * 1.5, py: py + gauss(r) * 1.5, sigma: 1.5, t_src_ns: tSrc });
     if (k % 3 === 0) logger.enqueue("vision", { yaw: yaw + gauss(r) * 0.02, sigma: 0.03, t_src_ns: tSrc });
 
     // The policy's own inputs: without these a log can describe what happened but not what the
     // assistant would have done, which is the whole point of a shadow log.
-    if (k % 3 === 0) logger.enqueue("lane", { cross_track_m: gauss(r) * 0.05, heading_rad: gauss(r) * 0.01, t_src_ns: tSrc });
-    if (k % 5 === 0) logger.enqueue("lead", { range_m: 35 + 10 * Math.sin(theta), v_rel_ms: 2 + gauss(r) * 0.1, t_src_ns: tSrc });
+    if (k % 3 === 0 && !omit.includes("lane")) logger.enqueue("lane", { cross_track_m: gauss(r) * 0.05, heading_rad: gauss(r) * 0.01, t_src_ns: tSrc });
+    if (k % 5 === 0 && !omit.includes("lead")) logger.enqueue("lead", { range_m: 35 + 10 * Math.sin(theta), v_rel_ms: 2 + gauss(r) * 0.1, t_src_ns: tSrc });
 
     // The shadow-mode pair: what the assistant proposed, and what the driver did.
     const proposal = { steer_deg: 1.2 * Math.sin(theta), accel: 0.1 * Math.cos(theta) };
-    logger.enqueue("control", {
+    if (!omit.includes("control")) logger.enqueue("control", {
       proposal_steer_deg: proposal.steer_deg,
       proposal_accel: proposal.accel,
       driver_torque_nm: proposal.steer_deg * 0.8 + gauss(r) * 0.2,

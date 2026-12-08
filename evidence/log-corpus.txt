@@ -1,0 +1,21 @@
+# log-scene corpus evidence (docs/16)
+
+## fixtures
+log OK — 1219 records, 8 segments, kinds gyro,control,wheel,vision,lane,lead,gnss
+log OK — 1191 records, 8 segments, kinds gyro,control,wheel,vision,lane,lead,gnss
+
+## loop on logs
+loop — 6 candidates over 2 rounds, corpus 6c1bce79b2c9
+stop: no-test-improvement after 0 accepted round(s)
+proposal: {}
+exit=0
+
+## verify
+ledger OK — reproduced no-test-improvement, config 44136fa355b3
+exit=0
+
+## decisions
+round 1 reject no-test-improvement train 0.069 test 0.141 base 0.141
+
+## a tampered log invalidates the corpus
+LOGSCENE_UNHEALTHY: x: logcheck refused C:\tmp\tmp.VAUg9BJB6M\t: C:\tmp\tmp.VAUg9BJB6M\t: manifest.j

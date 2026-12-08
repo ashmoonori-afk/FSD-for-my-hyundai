@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { resolve } from "node:path";
 import { runAeb, runE6 } from "./sim.mjs";
+import { logScene } from "./logcorpus.mjs";
 import { DEFAULT_PARAMS } from "./control.mjs";
 
 export class LoopError extends Error {
@@ -40,7 +41,8 @@ export function loadCorpus(path) {
     if (!s.id || ids.has(s.id)) throw new LoopError("LOOP_CORPUS_INVALID", `scene id missing or duplicated: ${s.id}`);
     ids.add(s.id);
     if (s.split !== "train" && s.split !== "test") throw new LoopError("LOOP_CORPUS_INVALID", `scene ${s.id} needs split train|test`);
-    if (s.kind !== "e6" && s.kind !== "aeb") throw new LoopError("LOOP_CORPUS_INVALID", `scene ${s.id} has unknown kind ${s.kind}`);
+    if (!["e6", "aeb", "log"].includes(s.kind)) throw new LoopError("LOOP_CORPUS_INVALID", `scene ${s.id} has unknown kind ${s.kind}`);
+    if (s.kind === "log" && !s.dir) throw new LoopError("LOOP_CORPUS_INVALID", `log scene ${s.id} needs a dir`);
   }
   if (!raw.scenes.some((s) => s.split === "train") || !raw.scenes.some((s) => s.split === "test")) {
     throw new LoopError("LOOP_CORPUS_INVALID", "the corpus needs at least one train and one test scene");
@@ -74,10 +76,21 @@ export function grid(space) {
   return acc;
 }
 
+let sceneCache = new Map();
+export function resetSceneCache() { sceneCache = new Map(); }
+
 export function evaluate(corpus, candidate, split) {
   const scenes = corpus.scenes.filter((s) => s.split === split);
   const per = [];
   for (const scene of scenes) {
+    if (scene.kind === "log") {
+      const key = scene.dir;
+      let built = sceneCache.get(key);
+      if (!built) { built = logScene(scene.dir, { id: scene.id, split: scene.split, ...(scene.args ?? {}) }); sceneCache.set(key, built); }
+      const r = built.evaluate(candidate);
+      per.push({ id: scene.id, predictedCrossTrackRms: r.predictedCrossTrackRms, crossTrackRms: r.predictedCrossTrackRms, maxCrossTrack: r.maxCrossTrack, collisions: 0 });
+      continue;
+    }
     if (scene.kind === "e6") {
       const r = runE6({ ...scene.args, params: candidate });
       per.push({ id: scene.id, crossTrackRms: r.crossTrackRmsAfter15sM, maxCrossTrack: r.maxCrossTrackM, collisions: 0 });

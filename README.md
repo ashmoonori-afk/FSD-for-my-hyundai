@@ -151,6 +151,7 @@ diagrams/    architecture.svg
 | [10 — actuation safety](docs/10-actuation-safety.md) | the proposed safety case for a retrofit that can steer |
 | [11 — connectivity](docs/11-connectivity.md) | on-board vs cloud, and the 2K compute projection |
 | [12 — FSD readiness](docs/12-fsd-readiness.md) | is this a base for a real FSD? a verdict and the gap list |
+| [16 — log corpus](docs/16-log-corpus.md) | recorded logs as loop scenes, with the metric caveat stated |
 | [15 — loop](docs/15-loop.md) | the self-improvement engine and its 18-point checklist |
 | [14 — logger](docs/14-logger.md) | the shadow-mode log spec and its 27-point checklist |
 | [13 — sensor limits](docs/13-sensor-limits.md) | the heading budget, the lane filter, and E6's covariance-scheduled control |

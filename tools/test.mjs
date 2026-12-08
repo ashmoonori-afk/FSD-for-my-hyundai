@@ -12,6 +12,7 @@ import { runEstimator, runTracking, runAeb, roadPath, runClosedLoop, runDualChan
 import { loadConfig, workOf, evaluate } from "./budget.mjs";
 import { runLoggerTests } from "./test-logger.mjs";
 import { runLoopTests } from "./test-loop.mjs";
+import { runLogCorpusTests } from "./test-logcorpus.mjs";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -227,6 +228,9 @@ runLoggerTests((name, res) => check(name, res.pass, res.detail));
 
 console.log("self-improvement loop (docs/15)");
 runLoopTests((name, res) => check(name, res.pass, res.detail));
+
+console.log("logs as loop scenes (docs/16)");
+runLogCorpusTests((name, res) => check(name, res.pass, res.detail));
 
 console.log("mathematics");
 const A = [[4, 7], [2, 6]];
