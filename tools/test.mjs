@@ -8,7 +8,7 @@
 
 import { EKF, inv, mul } from "./ekf.mjs";
 import { stanley, aeb, ldw, steeringEntropy, DEFAULT_PARAMS, pathSample } from "./control.mjs";
-import { runEstimator, runTracking, runAeb, roadPath } from "./sim.mjs";
+import { runEstimator, runTracking, runAeb, roadPath, runClosedLoop, runDualChannel } from "./sim.mjs";
 
 let failures = 0;
 function check(name, condition, detail) {
@@ -52,6 +52,18 @@ check("brake when a stopped lead is 8 m ahead at 20 m/s", late.state === "brake"
 check("LDW is silent below 31 mph", ldw(3.0, 3.5, 10, 99) === false);
 check("LDW fires beyond the margin above 31 mph", ldw(3.45, 3.5, 20, 99) === true);
 check("LDW is suppressed for 5 s after a blinker", ldw(3.45, 3.5, 20, 1) === false);
+
+console.log("closed loop (E5)");
+const loopGood = runClosedLoop({ gyroBias: 0.005, visionDeg: 1.5, seed: 4 });
+const loopRaw = runClosedLoop({ gyroBias: 0.02, visionDeg: 3, seed: 4 });
+check("1.5° heading converges the closed loop inside 20 cm", Math.abs(loopGood.finalCrossTrackM) < 0.2, `final ${loopGood.finalCrossTrackM} m`);
+check("3° heading does not converge (the documented limit, not a bug)", Math.abs(loopRaw.finalCrossTrackM) > 1.0, `final ${loopRaw.finalCrossTrackM} m`);
+
+console.log("dual channel (A3)");
+const dual = runDualChannel();
+check("a dead GNSS receiver is detected within 5 s", dual.detectedAtS !== null && dual.detectionLagS <= 5, `lag ${dual.detectionLagS} s`);
+check("failover keeps the live channel", dual.selected === "B", dual.selected);
+check("the kept channel is closer to truth than the failed one", dual.finalErrorBM < dual.finalErrorAM, `B ${dual.finalErrorBM} vs A ${dual.finalErrorAM}`);
 
 console.log("mathematics");
 const A = [[4, 7], [2, 6]];

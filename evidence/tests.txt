@@ -12,6 +12,13 @@ control
   ok   LDW is silent below 31 mph
   ok   LDW fires beyond the margin above 31 mph
   ok   LDW is suppressed for 5 s after a blinker
+closed loop (E5)
+  ok   1.5° heading converges the closed loop inside 20 cm
+  ok   3° heading does not converge (the documented limit, not a bug)
+dual channel (A3)
+  ok   a dead GNSS receiver is detected within 5 s
+  ok   failover keeps the live channel
+  ok   the kept channel is closer to truth than the failed one
 mathematics
   ok   2x2 inverse round-trips to identity
   ok   steering entropy is near zero for a perfectly straight wheel

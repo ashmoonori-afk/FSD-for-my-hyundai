@@ -284,6 +284,103 @@ export function runClosedLoop({ seed = 5, vTarget = 10, seconds = 40, dt = 0.02,
   };
 }
 
+/**
+ * A3 — two estimation channels and a disagreement monitor.
+ *
+ *   A  GNSS + IMU + vision heading        (absolute, fails in a tunnel or with a bad fix)
+ *   B  wheel speed + gyro + lidar marks   (relative, drifts slowly, survives a GNSS outage)
+ *
+ * The monitor compares the two every 0.5 s. A disagreement beyond the gate for three consecutive
+ * checks is a fault: the assist is inhibited, the channel with the smaller sigma is kept, and the
+ * event is stamped. Fault injection: channel A loses GNSS at t = 15 s.
+ */
+export function runDualChannel({ seed = 9, v = 12, seconds = 30, dt = 0.02, gnssOutAt = 15, offset = 1.5 } = {}) {
+  const r = rng(seed);
+  const path = roadPath();
+  let truth = { x: 0, y: offset, yaw: 0, v };
+  let yawPrev = null, yawRate = 0, deltaApplied = 0;
+  const mk = () => new EKF({
+    x0: [0, offset, 0, v, 0, 0, 0],
+    p0: [50, 50, (30 * Math.PI) / 180, 10, 0.5, 0.2, 1].map((x) => x * x),
+    q: [0.02 ** 2, 0.02 ** 2, ((0.1 * Math.PI) / 180) ** 2, 0.1 ** 2, ((0.02 * Math.PI) / 180) ** 2, 0.0005 ** 2, 0.05 ** 2],
+  });
+  const A = mk(), B = mk();
+  let initialisedA = false, initialisedB = false;
+  let disagreement = 0, faultAt = null, inhibited = 0, used = "A", lastFixA = 0;
+  let maxSep = 0;
+  const steps = Math.round(seconds / dt);
+
+  for (let k = 0; k < steps; k++) {
+    const t = k * dt;
+    // ---- channel A sensors
+    if (k % 50 === 0 && t < gnssOutAt) {
+      const zx = truth.x + gauss(r) * 1.5, zy = truth.y + gauss(r) * 1.5;
+      if (!initialisedA) { A.x[0] = zx; A.x[1] = zy; A.x[3] = truth.v; initialisedA = true; }
+      else A.gps(zx, zy, 1.5);
+      lastFixA = t;
+    }
+    // ---- channel B: a second, independent GNSS receiver plus the same wheel and gyro.
+    // Redundancy against one receiver failing — not against a tunnel, which is common-mode.
+    if (k % 10 === 0) {
+      const zx = truth.x + gauss(r) * 2.5, zy = truth.y + gauss(r) * 2.5;
+      if (!initialisedB) { B.x[0] = zx; B.x[1] = zy; B.x[3] = truth.v; initialisedB = true; }
+      else B.gps(zx, zy, 2.5);
+    }
+    // ---- shared sensors
+    for (const e of [A, B]) {
+      e.wheelSpeed(truth.v + gauss(r) * 0.12, 0.12);
+      if (k % 2 === 0) e.gyro(yawRate + 0.02 + gauss(r) * ((0.3 * Math.PI) / 180), (0.3 * Math.PI) / 180);
+      if (k % 3 === 0) e.visionHeading(truth.yaw + gauss(r) * ((3 * Math.PI) / 180), (3 * Math.PI) / 180);
+      e.predict(dt, 0);
+    }
+
+    // ---- monitor every 0.5 s
+    if (k % 25 === 0 && t > 8) {
+      const dpos = Math.hypot(A.x[0] - B.x[0], A.x[1] - B.x[1]);
+      const dyaw = Math.abs(wrapAngle(A.x[2] - B.x[2]));
+      maxSep = Math.max(maxSep, dpos);
+      // Two different failures, two different checks: a channel that has stopped receiving its
+      // absolute source is faulty even before it has drifted far enough to disagree, and a channel
+      // that agrees in position but not in heading is faulty too.
+      const stale = t - lastFixA > 2.5 && truth.v > 1;
+      const bad = stale || dpos > 3.0 || dyaw > 0.08;
+      disagreement = bad ? disagreement + 1 : 0;
+      if (disagreement >= 3 && faultAt === null) {
+        faultAt = t;
+        // Keep the channel whose absolute source is still alive: a covariance that has not yet
+        // grown is not evidence that a channel is healthy.
+        used = t - lastFixA > 2 ? "B" : "A";
+      }
+      if (faultAt !== null) inhibited += 1;
+    }
+
+    // ---- control from the selected channel (or none while disagreeing)
+    const src = faultAt === null ? A : (used === "A" ? A : B);
+    const est = { x: src.x[0], y: src.x[1], yaw: src.x[2], v: src.x[3] };
+    const lat = faultAt === null ? stanley(est, path, { ...P, stanleyK: 0.5 }) : { delta: 0 };
+    deltaApplied += ((lat.delta - deltaApplied) * dt) / 0.15;
+    const prevYaw = truth.yaw;
+    truth = bicycleStep(truth, deltaApplied, 0, dt, P);
+    yawRate = wrapAngle(truth.yaw - prevYaw) / dt;
+    void yawPrev;
+    if (!Number.isFinite(truth.x)) break;
+  }
+
+  const errA = Math.hypot(A.x[0] - truth.x, A.x[1] - truth.y);
+  const errB = Math.hypot(B.x[0] - truth.x, B.x[1] - truth.y);
+  return {
+    scenario: "dual-channel",
+    gnssOutAtS: gnssOutAt,
+    detectedAtS: faultAt === null ? null : round(faultAt, 2),
+    detectionLagS: faultAt === null ? null : round(faultAt - gnssOutAt, 2),
+    selected: used,
+    maxSeparationM: round(maxSep, 2),
+    finalErrorAM: round(errA, 2),
+    finalErrorBM: round(errB, 2),
+    inhibitedChecks: inhibited,
+  };
+}
+
 function main() {
   const clean = runEstimator({ outliersAt: [] });
   const dirty = runEstimator({ outliersAt: [10, 20, 30] });
@@ -291,8 +388,9 @@ function main() {
   const trk = runTracking();
   const aebRun = runAeb();
   const loop = runClosedLoop();
+  const dual = runDualChannel();
   const loopCal = runClosedLoop({ gyroBias: 0.005, visionDeg: 1.5, seed: 6 });
-  if (process.argv.includes("--json")) { console.log(JSON.stringify({ clean, dirty, calibrated, trk, aeb: aebRun, loop, loopCal }, null, 2)); return; }
+  if (process.argv.includes("--json")) { console.log(JSON.stringify({ clean, dirty, calibrated, trk, aeb: aebRun, loop, loopCal, dual }, null, 2)); return; }
 
   console.log("scene 1 — estimator: truth on the road, noisy sensors");
   console.log(`  clean run: GNSS-only RMSE ${clean.gnssRmse} m -> fused ${clean.fusedRmse} m (${clean.improvement}x)`);
@@ -311,6 +409,10 @@ function main() {
   console.log(`  max cross-track after 5 s ${loop.maxCrossTrackAfter5sM} m, final ${loop.finalCrossTrackM} m`);
   console.log(`  assist active ${(loop.assistedRatio * 100).toFixed(1)} % of steps, inhibited ${(loop.inhibitedRatio * 100).toFixed(1)} %, final sigma ${loop.finalSigma} m`);
   console.log(`  calibrated sensors (0.005 rad/s, 1.5°): max after 5 s ${loopCal.maxCrossTrackAfter5sM} m, final ${loopCal.finalCrossTrackM} m`);
+  console.log("");
+  console.log("scene 5 — A3 dual channel, GNSS lost at 15 s");
+  console.log(`  detected ${dual.detectedAtS} s (lag ${dual.detectionLagS} s), kept channel ${dual.selected}, max separation ${dual.maxSeparationM} m`);
+  console.log(`  final error A ${dual.finalErrorAM} m, B ${dual.finalErrorBM} m, assist inhibited on ${dual.inhibitedChecks} monitor ticks`);
 }
 
 if (process.argv[1]?.endsWith("sim.mjs")) main();

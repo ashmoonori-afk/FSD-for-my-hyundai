@@ -28,6 +28,7 @@ a car that was never wired for it*. The design itself is ours: every number is a
 | [10 — actuation safety](docs/10-actuation-safety.md) | the safety case for a retrofit that can steer |
 | [11 — connectivity](docs/11-connectivity.md) | on-board vs cloud control, and the 2K compute projection |
 | [12 — FSD readiness](docs/12-fsd-readiness.md) | is this a base for a real FSD? a verdict and the gap list |
+| [13 — sensor limits](docs/13-sensor-limits.md) | the 1.5° heading budget, and what a model cannot fix |
 | [paper](paper/lrv.md) | the whole system as a working paper |
 | [claims](research/claims.md) | every claim with a status and a source id |
 | [sources](research/sources.md) | S1-S15 with snapshots |

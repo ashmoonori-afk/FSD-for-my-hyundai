@@ -15,4 +15,8 @@ scene 4 — E5 closed loop: EKF -> Stanley, 10 m/s
   max cross-track after 5 s 2.943 m, final 1.95 m
   assist active 97.5 % of steps, inhibited 2.5 %, final sigma 0.692 m
   calibrated sensors (0.005 rad/s, 1.5°): max after 5 s 1.818 m, final 0.01 m
+
+scene 5 — A3 dual channel, GNSS lost at 15 s
+  detected 18 s (lag 3 s), kept channel B, max separation 3.14 m
+  final error A 4.97 m, B 1.6 m, assist inhibited on 24 monitor ticks
 EXIT=0
