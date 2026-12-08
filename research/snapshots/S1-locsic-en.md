@@ -9,4 +9,6 @@ Musk’s account, per this teardown: the recent feature sequence of the Universa
 
 Musk gives three numbers: UVE features update at 18 Hz; about half an AI4 TRIP spreads each generation across four UVE cycles; each produces 8 frames played at 36 fps. 4/18 s and 8/36 s are both about 222 ms.
 
+SemiAnalysis, quoted by the teardown: AI4's per-SoC memory bandwidth is about 224 GB/s, roughly 3.3x the previous generation, and the bandwidth, not the TOPS, is what bounds a bigger model.
+
 The article estimates one TRIP at roughly 20 TOPS INT8 from the published MAC count and clock, and notes that halving it gives the Reality View budget — a hardware scale, not a measured model cost.

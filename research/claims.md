@@ -31,7 +31,7 @@ valid status, or when a claim row has no source.
 | C18 | Tesla has not disclosed a failover budget on AI4; how a single SoC brings the car to a safe stop is unpublished | unverified | [S3] |
 | C19 | The "25x better handling of safety critical cases" figure has no published baseline, sample or interval | unverified | [S1][S3] |
 | C20 | The "10x model size" claim repeated for v14 and v15 is not visible in the disclosed 3B action model | unverified | [S3] |
-| C21 | Hands-on testers report a latency around one second under v15 | public | [S1][S5] |
+| C21 | Hands-on testers report a latency around one second under v15 | public | [S10] |
 | C22 | An independent reproduction trains a 45.6M parameter conditional video DiT at 256x144 with 4-frame chunks and 10 Hz data | public | [S14][S15] |
 | C23 | That reproduction reaches 26.4 ms per 4-frame chunk after TensorRT, CUDA graphs and a TAESD decoder, 151.7 fps at 256x144, maximum 0.85 GiB | public | [S14] |
 | C24 | In that reproduction INT8 gave no speed gain at this model size, because kernel launch cost dominated rather than matrix throughput | public | [S14] |

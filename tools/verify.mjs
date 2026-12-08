@@ -116,6 +116,20 @@ for (const f of mdFiles) {
   }
 }
 
+// Paragraph rule for the two fact-heavy documents: every paragraph states where it comes from, or says
+// that it is advice, a project fact, a design decision, an assumption or an inference.
+const paraRef = /\[S\d+\]|\[R\d+\]|\bC\d+\b|evidence\/|\(advice\)|\(project fact\)|\(design decision\)|\(design inference\)|\(assumption\)|\(measured\)/;
+for (const f of [join(root, "docs/01-research.md"), join(root, "docs/06-safety-legal.md")]) {
+  if (!existsSync(f)) continue;
+  const text = readFileSync(f, "utf8");
+  const paras = text.split(/\n\s*\n/).map((p) => p.trim())
+    .filter((p) => p.length > 120 && !/^[|#>-]|^\d+\.|^```/.test(p));
+  for (const p of paras) {
+    if (paraRef.test(p)) continue;
+    problems.push(`${relative(root, f)}: paragraph with no citation or marker: "${p.slice(0, 70)}..."`);
+  }
+}
+
 if (problems.length > 0) {
   console.error(`verify: ${problems.length} problem(s)`);
   for (const p of problems) console.error(`  - ${p}`);

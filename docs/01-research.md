@@ -1,8 +1,9 @@
 # 01 — Research: what Tesla's Reality View actually is
 
-Scope: Tesla FSD (Supervised) v15, first pushed on 2026-11-21, and its Reality View display. Tesla has
-published no paper and no specification. Everything below is either quoted from Tesla people, measured
-by a public source, or labelled `inferred` / `unverified` and traced to `research/claims.md`.
+Scope: Tesla FSD (Supervised) v15, first pushed on 2026-11-21, and its Reality View display [S1][S5].
+Tesla has published no paper and no specification [S10]. Everything below is either quoted from Tesla
+people, measured by a public source, or labelled `inferred` / `unverified` and traced to
+`research/claims.md`.
 
 > **On the name "STF".** STF is not a Tesla term. This project uses it as shorthand for the
 > *shared spatial-temporal feature trunk*: the UVE encoder and the two heads that read its recent
@@ -12,11 +13,11 @@ by a public source, or labelled `inferred` / `unverified` and traced to `researc
 ## 1. What changed on the screen
 
 Before v15 the centre screen drew what perception output: lane points, boxes, a path, painted by a
-renderer from an explicit list. If the network did not output a thing, the thing was not on screen.
+renderer from an explicit list [S2]. If the network did not output a thing, the thing was not on screen.
 That list *was* the honesty of the old display, and it is also the thing that made it look like a
 diagram.
 
-v15 removes the list. The release notes describe a "real-time generative driving visualization
+v15 removes the list. The release notes describe [S1] a "real-time generative driving visualization
 that continuously streams a view from an arbitrary virtual camera situated above your vehicle";
 Ashok Elluswamy summarises it as "produced end-to-end, pixels in, pixels out" (C01, S1/S2/S5).
 Every pixel of the world on that screen comes out of a neural network. Speed, gear and media cards
@@ -60,7 +61,7 @@ Three numbers that people mix up, and should not:
 | glass-to-glass latency | undisclosed; testers report about 1 s | not derivable from 8/36 |
 
 The book raises buffering as a *possible* contributor to the reported ~1 s but does not establish a
-per-frame contract (S10, "일부일 수 있습니다"). Under the contract this project adopts — each generated
+per-frame contract ([S10], "일부일 수 있습니다"). Under the contract this project adopts — each generated
 frame is conditioned on the features at its own display time — a chunk cannot finish before its last
 frame's input arrives, so a first frame is at least (N−1)/fps old when it appears (194 ms for 8
 frames at 36 fps). **That is this design's assumption, not a Tesla disclosure**, and the budget tool
@@ -77,7 +78,7 @@ Two ideas, both published independently of Tesla:
 2. **Autoregressive chunking.** Starting from the previous frame plus noise shortens the path the
    model has to travel, so a small model suffices, and the scene stays continuous.
 
-The consequence is that the *cost moved from inference to training*: a good mean-flow model needs a
+The consequence is that the *cost moved from inference to training* (design inference): a good mean-flow model needs a
 teacher and a lot of paired data. That single sentence is the whole retrofit budget problem (§6).
 
 ## 4. What the display is and is not
@@ -90,7 +91,8 @@ Two readings of the same observation, both defensible:
 - Because no camera ever filmed the car from a drone, the model was trained on simulated and
   reconstructed targets. It therefore *invents* surfaces no camera saw (C22-S15).
 
-So: the picture is a second opinion about the scene, rendered convincingly. It is not evidence.
+So: the picture is a second opinion about the scene, rendered convincingly (design inference). It is
+not evidence.
 Any design that puts it in front of a driver has to make "observed" and "invented" separable.
 
 ## 5. The alternatives, and why Tesla's route is not automatically yours
@@ -103,7 +105,7 @@ Any design that puts it in front of a driver has to make "observed" and "invente
 | Video world model (Cosmos, Vista, GAIA-2) | controllable, plausible futures | data-centre scale | simulation and data generation, not in-car display |
 | Conditional video diffusion (Tesla's route) | plausible, coherent, online | needs teacher + paired data; hallucinates | what this project designs around |
 
-The reproduction in the reference book is worth reading as a caution: with a 45.6M parameter model
+The reproduction in the reference book is worth reading as a caution [S14][S15]: with a 45.6M parameter model
 at 256×144 and 10 Hz data, it reaches **26.4 ms per 4-frame chunk** on an RTX 3090 after TensorRT
 and CUDA graphs (C23) — but over a 20-second rollout it loses detail, and plain flow matching
 collapses within about four seconds (C26). It also fails to generalise from one CARLA map to another,
@@ -112,7 +114,7 @@ was.
 
 ## 6. How much the reference book is worth
 
-`wikidocs.net/book/22323` (「테슬라 리얼리티뷰 따라하기」) was the reference named for this project. It is
+`wikidocs.net/book/22323` (「테슬라 리얼리티뷰 따라하기」) was the reference named for this project [S9]. It is
 useful and it is not an authority, and the difference matters for anything built on top of it.
 
 What it is good for:
@@ -137,7 +139,8 @@ What it cannot support:
 - **Hallucination is not measured.** The book records a draft detection method and no quantified
   result, so this ledger has no number for invented content (C37).
 
-Consequence for this design: the book contributes a *shape* and one *cost anchor*, nothing else.
+Consequence for this design (design decision): the book contributes a *shape* and one *cost anchor*,
+nothing else.
 Its 26.4 ms/chunk is used as a lower-bound calibration on the most optimistic hardware available
 (a desktop 3090), which is why the budget model's output is presented as a band and why the
 roadmap's first experiment is to re-measure on the actual module. Where the book and the design
@@ -156,7 +159,7 @@ disagree, the design trusts the arithmetic, not the book.
    known extrinsics. This is the limit that a compute-only retrofit cannot buy its way out of — §2
    of `02-limits.md` is entirely about it.
 
-What a retrofit *does* get: an enormous amount of published method, a mature optimisation stack
+What a retrofit *does* get (design inference): an enormous amount of published method, a mature optimisation stack
 (CUDA graphs and TensorRT gave 12.7× in the reproduction, C23/C24), and one thing Tesla also had to
 build — the car's own drives as a data source, via 3DGS reconstruction of routes you actually drive.
 

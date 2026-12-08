@@ -1,12 +1,12 @@
 # 06 — Safety, legality and privacy
 
-This document is an engineering argument, not legal advice. Every legal statement below is a
+This document is an engineering argument, not legal advice (advice). Every legal statement below is a
 pointer to a rule to verify in the current text of the jurisdiction you are in, before anything is
 installed in a car that drives on public roads.
 
 ## 1. The safety claim, stated narrowly
 
-The retrofit is a **display**. It has no path to steering, braking or throttle. Its hazard is not
+The retrofit is a **display**. It has no path to steering, braking or throttle (project fact). Its hazard is not
 "the car does the wrong thing"; it is:
 
 - **H1 — distraction**: a moving picture where the driver can see it.
@@ -41,7 +41,7 @@ The published guidance worth designing to:
 - **ISO 15008** for legibility of in-vehicle visual presentation: contrast, font size and glare, at
   the actual mounting distance [R3]. The standard is paywalled; only its scope is used.
 
-Practical rule used by this design: if the driver's eye box intersects the panel, the feature is
+Practical rule used by this design (design decision): if the driver's eye box intersects the panel, the feature is
 off while the vehicle is in motion, and the only exception is a passenger-mode switch that the car
 cannot reach while moving (physical, not software-only).
 
@@ -52,10 +52,10 @@ cannot reach while moving (physical, not software-only).
   (while driving, video must not be shown in a position the driver can see), with exceptions for a
   stopped vehicle and for navigation-type imagery [R1]. **Re-verify the current text before installing
   anything visible from the driver's seat**; the design assumes the strict reading.
-- A retrofit like this has no type approval. It is a personal, non-commercial project; presenting
-  it as a product for sale would pull in vehicle-safety and EMC approval regimes.
-- Insurance: disclose the installation. An undeclared electrical modification is a good way to lose
-  a claim.
+- A retrofit like this has no type approval (project fact). It is a personal, non-commercial project;
+  presenting it as a product for sale would pull in vehicle-safety and EMC approval regimes (advice).
+- Insurance: disclose the installation (advice). An undeclared electrical modification is a good way
+  to lose a claim.
 
 ## 5. Cybersecurity (if the box ever talks to a network)
 
