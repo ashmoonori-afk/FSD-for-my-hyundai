@@ -1,11 +1,11 @@
 # verification log
 
-gated commit: aee38e8d30e364c9c60fbc932d2a107af364d3e6
-gated tree:   bfafddd0a96d0b11fa7d236d8c7dd3af859c7191
-captured:     2026-12-08T04:23:03Z
+gated commit: a3682daf9e653d09db07ad46e21c5179705394a3
+gated tree:   f4b7f98d2a0d70573909a9695c28fca1808b8c0f
+captured:     2026-12-08T04:24:17Z
 
 This file is the only change committed after the gated tree.
-Read-back: git diff --name-only aee38e8d30e364c9c60fbc932d2a107af364d3e6..HEAD is evidence/checks.txt alone, git status is clean,
+Read-back: git diff --name-only a3682daf9e653d09db07ad46e21c5179705394a3..HEAD is evidence/checks.txt alone, git status is clean,
 and anonymous git ls-remote returns HEAD of main.
 
 ## node tools/budget.mjs --config configs/legacy-base.json
@@ -104,9 +104,10 @@ budget: INVALID_VALUE: config.display.fps must be a positive number, got 0
 EXIT=2
 
 ## node tools/verify.mjs
-claims OK — 37 claims, 15 sources, 9 standards, 85 inline citations, all snapshots present
+claims OK — 37 claims, 15 sources, 9 standards, 104 inline citations, all snapshots present
 coverage: every ledger claim has a resolving source; every section that states a measured quantity cites a source,
-          an evidence file, or a design marker; every paragraph in docs/01 and docs/06 does too.
+          an evidence file, or a design marker; every block in docs/01 and docs/06 does too, either on its own
+          or through a heading that carries one.
 not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and README. That is a documented limit,
           not a claim of full coverage — see research/claims.md 'What this gate does not cover'.
 exit=0
