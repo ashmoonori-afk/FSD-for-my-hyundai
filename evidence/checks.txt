@@ -1,40 +1,199 @@
 # verification log
 
-gated commit: 9e8b677e85f4376cbea737a624e4426185a9cf34
-gated tree:   6742b410c11a9c94cd5314997046d312798512f7
+gated commit: b1e439400cdd69a579de4b5104b70469d366030a
 
-This file and the other evidence/ captures are the only changes committed after the gated tree.
+This file is the only change committed after the gated tree.
 
-## node tools/check.mjs
-ok   syntax tools/budget.mjs (exit 0, expected 0)
-ok   syntax tools/check.mjs (exit 0, expected 0)
-ok   syntax tools/control.mjs (exit 0, expected 0)
-ok   syntax tools/ekf.mjs (exit 0, expected 0)
-ok   syntax tools/lanemodel.mjs (exit 0, expected 0)
-ok   syntax tools/limits-check.cjs (exit 0, expected 0)
-ok   syntax tools/linkcheck.mjs (exit 0, expected 0)
-ok   syntax tools/sim.mjs (exit 0, expected 0)
-ok   syntax tools/test.mjs (exit 0, expected 0)
-ok   syntax tools/verify.mjs (exit 0, expected 0)
-ok   tests (exit 0, expected 0)
-ok   simulator (exit 0, expected 0)
-ok   citation gate (exit 0, expected 0)
-ok   link gate (exit 0, expected 0)
-ok   limits gate (exit 0, expected 0)
-ok   budget configs/analysis-2k-coarse.json (exit 0, expected 0)
-ok   budget configs/analysis-2k.json (exit 0, expected 0)
-ok   budget configs/generation-2k.json (exit 0, expected 0)
-ok   budget configs/legacy-base.json (exit 0, expected 0)
-ok   budget configs/legacy-thor.json (exit 0, expected 0)
-ok   budget configs/panel-native.json (exit 0, expected 0)
-ok   budget --dense legacy-base (exit 0, expected 0)
-ok   budget refuses configs/bad.json (exit 2, expected 2)
+## node tools/sim.mjs
+scene 1 — estimator: truth on the road, noisy sensors
+  clean run (40 s scored): GNSS-only RMSE 2.193 m -> fused 0.928 m (2.36x), 50 updates rejected with no jump injected
+  with 3 x 56 m GNSS jumps: each jump rejected [true, true, true], next fix accepted [true, true, true]
+  before the first jump (10 s scored): GNSS-only RMSE 2.31 m -> fused 1.482 m
+  calibrated IMU (0.005 rad/s) + 1.5° heading: fused RMSE 0.885 m (2.48x GNSS), 50 rejected
 
-all 23 checks passed
+scene 2 — tracking: Stanley on the true pose, tyre-limited plant
+  start 2 m off the path
+  max cross-track after 5 s 0.033 m, final -0.012 m
+  steering saturated 0.9 % of steps
+
+scene 3 — AEB: 20 m/s toward a lead at 12 m/s, 45 m gap, lead brakes at 3 m/s² after 2 s
+  brake request at 0.18 s, minimum gap 1.4 m, collisions 0
+  run ended by timeout at 15 s: ego 0.02946 m/s, lead 0 m/s
+
+scene 4 — closed loop: EKF -> Stanley, 10 m/s (assist off while position sigma >= 1.5 m)
+  max cross-track after 5 s 1.07 m, final -0.052 m
+  assist active 80.9 % of steps, inhibited 19.1 %, final sigma 1.567 m
+  calibrated sensors (0.005 rad/s, 1.5°): max after 5 s 54.379 m, final 52.127 m
+
+scene 5 — A3 dual channel, GNSS lost at 15 s
+  detected 9.5 s (lag -5.5 s), kept channel A, max separation 13.23 m
+  final error A 0.76 m, B 0.38 m, assist inhibited on 41 monitor ticks
+
+scene 6 — temporal lane model, open loop
+  raw frame heading error 4.49° -> filtered 0.75° (5.97x), output sigma 0.93°
+  621 frames accepted, 46 rejected as bad fits
+
+
+scene 8 — pipeline delay into the control loop (compute becomes precision)
+    0 ms  fixed 6.427 m   scheduled 0.916 m
+   31 ms  fixed 9.037 m   scheduled 1.035 m
+   85 ms  fixed 11.294 m   scheduled 1.209 m
+  150 ms  fixed 15.243 m   scheduled 1.604 m
+scene 7 — E6 closed loop: fixed gain vs covariance-scheduled authority
+  e6-fixed       noise 0.04 m / 3°  ->  RMS 6.427 m, final -3.803 m, chatter 0.179°/step, sat 48.0%
+  e6-scheduled   noise 0.04 m / 3°  ->  RMS 0.916 m, final -0.639 m, chatter 0.355°/step, sat 0.0%
+  e6-fixed       noise 0.25 m / 8°  ->  RMS 5.889 m, final -9.344 m, chatter 0.323°/step, sat 45.8%
+  e6-scheduled   noise 0.25 m / 8°  ->  RMS 0.525 m, final 0.241 m, chatter 0.357°/step, sat 0.0%
 EXIT=0
 
+## node tools/test.mjs
+estimator
+  ok   position RMSE stays within 1.5x of raw GNSS (parity, not magic)
+  ok   the dirty run's pre-jump score equals a clean 10 s run (same samples, same window)
+  ok   fused RMSE before the first jump stays under 1.5 m
+  ok   each of the three injected GNSS jumps is itself rejected
+  ok   the next ordinary GNSS fix after each jump is accepted again
+  ok   posterior variance of a unit prior and unit noise is 0.5 (Joseph form keeps K·R·K')
+  ok   covariance stays symmetric after an update
+  ok   a known gyro bias does not turn a car that is driving straight
+  ok   the gyro reads true rate plus bias
+  ok   a landmark at zero range is refused without moving the state
+control
+  ok   Stanley settles inside 10 cm after 5 s
+  ok   Stanley does not saturate for more than 5 % of steps
+  ok   cross-track is exactly −1 m when the car sits 1 m left of a +x path
+  ok   cross-track is +1 m when the car sits 1 m right of a +x path
+  ok   a zero command at target speed is not saturated
+  ok   a command clipped at accelMin is saturated
+  ok   a command clipped at accelMax is saturated
+  ok   a changing target reaches the derivative term through lastEv
+  ok   AEB requests braking before 3 s
+  ok   AEB: no contact over 15 s
+  ok   AEB reports how the run ended and the terminal speeds
+  ok   a horizon too short to stop is reported as a timeout, not a stop
+  ok   no brake when the lead is nearly as fast and far away
+  ok   brake when a stopped lead is 8 m ahead at 20 m/s
+  ok   LDW is silent below 31 mph
+  ok   LDW fires beyond the margin above 31 mph
+  ok   LDW is suppressed for 5 s after a blinker
+closed loop (E5)
+  ok   3° heading converges the closed loop inside 60 cm
+  ok   1.5° heading (seed 4) now ends 9.848 m off: the health guard inhibits assist, the car leaves the bend
+dual channel (A3)
+  ok   the monitor alarms at 9.5 s, before the 15 s GNSS cut (a false alarm), and keeps channel A
+  ok   the kept channel is closer to truth than the failed one
+lane model
+  ok   temporal lane filter cuts heading noise by at least 3x
+  ok   filtered heading is inside 1.5° (the E5 threshold)
+  ok   bad fits are rejected, not averaged in
+E6 scheduled authority
+  ok   scheduled controller holds inside 1.2 m in daylight
+  ok   scheduled controller holds inside 1.2 m at dusk
+  ok   scheduled controller never saturates
+  ok   the fixed-gain controller is the one that fails (regression on the finding)
+filter integrity (P0)
+  ok   the covariance stays symmetric after updates
+  ok   the covariance diagonal stays non-negative
+  ok   a landmark across the ±π bearing seam is accepted, not gated
+budget
+  ok   a second generator evaluation doubles attention as well as linear work
+  ok   encoder work per second follows encoder.hz
+  ok   the frame-rate check counts encoder and decoder time, not the generator alone
+  ok   a verdict that flips inside the MFU band is flagged
+  ok   a module over the 150 W rail ceiling fails the power check
+  ok   a string power figure is a named config error (exit 2)
+  ok   a missing junction limit is a named config error (exit 2)
+  ok   a null camera is a named config error (exit 2)
+  ok   a fractional chunk length is a named config error (exit 2)
+gates
+  ok   verify.mjs passes the unmodified documents
+  ok   linkcheck.mjs passes the unmodified documents
+  ok   limits-check.cjs passes the unmodified documents
+  ok   verify rejects a bare reference-only source used as evidence
+  ok   verify rejects a claim that rests only on a reference-only source
+  ok   verify rejects a moving branch name as a pin
+  ok   linkcheck rejects a code-span path that does not exist
+  ok   limits gate rejects swapping L15's blocked status with another row
+  ok   limits gate rejects an empty confidence cell
+delay into the loop
+  ok   85 ms of pipeline delay keeps the scheduled loop under 1.5 m
+  ok   the same delay is worse for the fixed gain
+mathematics
+  ok   2x2 inverse round-trips to identity
+  ok   steering entropy is near zero for a perfectly straight wheel
+
+all tests passed
+EXIT=0
+
+## compaction
+# compaction arithmetic
+
+## legacy-base
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 4608 of 4608 kept (patch 16, keep 1, depth 1)
+  generator  linear 2·P·T·NFE  = 0.885 TFLOP
+             attention 4·L·d·T² = 0.391 TFLOP
+  encoder    2·P·T (all cams) = 0.317 TFLOP
+  decoder    2·P·latent cells = 0.18 TFLOP
+  total                        = 1.773 TFLOP per chunk
+  weights 238.6 MB + activations 7.1 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate
+  contract chunk age (per-frame conditioning): 291.7 ms
+
+
+## compact-keep60
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 2765 of 4608 kept (patch 16, keep 0.6, depth 1)
+  generator  linear 2·P·T·NFE  = 0.531 TFLOP
+             attention 4·L·d·T² = 0.141 TFLOP
+  encoder    2·P·T (all cams) = 0.317 TFLOP
+  decoder    2·P·latent cells = 0.18 TFLOP
+  total                        = 1.169 TFLOP per chunk
+  weights 238.6 MB + activations 4.2 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate
+  contract chunk age (per-frame conditioning): 291.7 ms
+
+
+## compact-exit70
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 4608 of 4608 kept (patch 16, keep 1, depth 0.7)
+  generator  linear 2·P·T·NFE  = 0.619 TFLOP
+             attention 4·L·d·T² = 0.274 TFLOP
+  encoder    2·P·T (all cams) = 0.317 TFLOP
+  decoder    2·P·latent cells = 0.18 TFLOP
+  total                        = 1.39 TFLOP per chunk
+  weights 238.6 MB + activations 7.1 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate
+  contract chunk age (per-frame conditioning): 291.7 ms
+
+
+## compact-both
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 2765 of 4608 kept (patch 16, keep 0.6, depth 0.7)
+  generator  linear 2·P·T·NFE  = 0.372 TFLOP
+             attention 4·L·d·T² = 0.099 TFLOP
+  encoder    2·P·T (all cams) = 0.317 TFLOP
+  decoder    2·P·latent cells = 0.18 TFLOP
+  total                        = 0.967 TFLOP per chunk
+  weights 238.6 MB + activations 4.2 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate
+  contract chunk age (per-frame conditioning): 291.7 ms
+
+
+# delay -> control stability (sim scene 8)
+scene 8 — pipeline delay into the control loop (compute becomes precision)
+    0 ms  fixed 6.427 m   scheduled 0.916 m
+   31 ms  fixed 9.037 m   scheduled 1.035 m
+   85 ms  fixed 11.294 m   scheduled 1.209 m
+  150 ms  fixed 15.243 m   scheduled 1.604 m
+scene 7 — E6 closed loop: fixed gain vs covariance-scheduled authority
+
 ## node tools/verify.mjs
-claims OK — 32 claims, 15 sources, 9 standards, 113 inline citations, all snapshots present
+claims OK — 32 claims, 15 sources, 9 standards, 172 inline citations, all snapshots present
 coverage: every ledger claim resolves to a source and a snapshot; every standard and open-source id resolves;
           every section that states a measured quantity cites arithmetic evidence or a design marker;
           every block in docs/01 and docs/06 does too, on its own or through a cited heading.
@@ -42,13 +201,8 @@ enforced: the reference book (S9-S15), and any claim resting only on it, may not
           as evidence in docs/, paper/ or README; such an id must be marked "(background)".
 enforced: every open-source row is pinned to a commit hash or says "unpinned".
 not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and README — see claims.md.
-EXIT=0
+exit=0
 
 ## node tools/linkcheck.mjs .
-links OK — 132 relative links across 22 markdown files
-EXIT=0
-
-## node tools/limits-check.cjs
-rows=17 malformed=0 blocked=L15
-EXIT=0
-
+links OK — 142 relative links across 23 markdown files
+exit=0
