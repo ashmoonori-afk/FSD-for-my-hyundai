@@ -78,17 +78,22 @@ value is arithmetic rather than a slogan.
 | early exit | fewer layers executed | `depth` | cascade classifiers (general) |
 | INT8 / INT4 | cheaper MACs | vendor peak is INT8; INT4 is **not** modelled | — |
 
-Measured on `configs/`, AGX Orin, 512×288, 8-frame chunk, NFE 2 (`evidence/compact.txt`):
+Modelled (not measured) on `configs/`, AGX Orin, 512×288, 8-frame chunk, NFE 2, regenerated with the
+current `tools/budget.mjs` (`evidence/compact.txt`). *Chunk* is generator time per chunk, *capacity*
+the sustained end-to-end compute rate with encoder and decoder, *pipeline* camera frame to photons:
 
-| config | chunk | capacity | pipeline | vs base |
+| config | chunk | capacity | pipeline | vs base chunk |
 |---|---|---|---|---|
-| `legacy-base` | 31 ms | 259 fps | 114 ms | — |
-| `compact-keep60` | 16 ms | 491 fps | 100 ms | **−47 % chunk** |
-| `compact-exit70` | 22 ms | 369 fps | 105 ms | −29 % |
-| `compact-both` | 11 ms | 702 fps | 95 ms | **−65 %** |
+| `legacy-base` | 40.4 ms | 161.3 fps | 120.9 ms | — |
+| `compact-keep60` | 19.7 ms | 277.2 fps | 100.2 ms | −51 % |
+| `compact-exit70` | 28.3 ms | 213.6 fps | 108.8 ms | −30 % |
+| `compact-both` | 13.8 ms | 348.5 fps | 94.3 ms | −66 % |
 
-On Orin NX the same knobs move 85 ms (94 fps) to 31 ms (255 fps) with both. That is the difference
-between "the cheap module cannot hold 24 fps" and "it can".
+On Orin NX the base already models 58.7 fps (111.2 ms chunk); both knobs take it to 126.7 fps (37.9 ms).
+The 24 fps target is therefore met without compaction in this model. The model has no image-quality
+term, so it says nothing about what pruning costs in picture fidelity. An earlier version of this
+table (31 ms / 259 fps / 114 ms base, and "the cheap module cannot hold 24 fps" on Orin NX) came from
+an older budget model and is superseded.
 
 ### What the tooling itself reports
 
@@ -106,24 +111,26 @@ that ship them, with the licence that decides whether a retrofit may use them at
 | Hailo-8 / RK3588 model zoos | MIT / Apache-2.0 | 26 TOPS / 6 TOPS hardware rating; no saving vs GPU stated | possible second NPU; operator coverage is the constraint |
 
 The pruning ceiling is the important one: keep 0.6 plus depth 0.7 is roughly a one-third reduction
-of executed work, which is exactly the range the tooling vendors call recoverable after distillation
-— and our numbers say the same thing from the other side (the E6 loop tolerates it).
+of executed work, which is exactly the range the tooling vendors call recoverable after distillation.
+Whether a pruned model still draws a usable picture is not modelled here.
 
-## 4. Why compaction is a control result, not a benchmark result (evidence/sim.txt scene 8)
+## 4. Delay inside the control loop (evidence/sim.txt scene 8)
 
-A faster model is not a smaller number; it is a shorter delay inside a feedback loop. `tools/sim.mjs`
-scene 8 injects the pipeline delay into E6:
+A delay inside a feedback loop costs precision. `tools/sim.mjs` scene 8 is a **manual delay sweep**:
+it injects hard-coded lateral-offset delays (rounded to 20 ms ticks; curvature stays contemporaneous)
+into E6. The delays are not the output of a budget run, and the display pipeline above is a separate
+path from the lane estimate that E6 steers on:
 
-| pipeline delay | fixed-gain RMS | scheduled-authority RMS |
+| injected delay | fixed-gain RMS | scheduled-authority RMS |
 |---|---|---|
 | 0 ms | 6.43 m | 0.92 m |
-| 31 ms (AGX Orin, base) | 9.04 m | 1.04 m |
-| 85 ms (Orin NX, base) | 11.29 m | 1.21 m |
+| 31 ms | 9.04 m | 1.04 m |
+| 85 ms | 11.29 m | 1.21 m |
 | 150 ms | 15.24 m | 1.60 m |
 
-The scheduled controller degrades gracefully; the fixed one does not. This is the first place where
-the compute budget and the control design are the same argument: **every millisecond saved is
-cross-track precision bought, and the marginal value is highest where the cheap module sits.**
+The scheduled controller degrades gracefully in this sweep; the fixed one does not. An earlier version
+labelled 31 ms and 85 ms as AGX Orin and Orin NX latencies and drew a per-module precision and
+purchasing conclusion from it; that coupling was never modelled and is withdrawn.
 
 ## 5. Adopt, refuse, and why
 

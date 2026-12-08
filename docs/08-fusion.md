@@ -61,7 +61,7 @@ The covariance update is the full Joseph form, `P = (I−KH)P(I−KH)ᵀ + K·R�
 Process noise `Q` is diagonal, as set in `tools/sim.mjs`: position `0.02²`, heading `(0.1°)²`, speed
 `0.1²`, yaw rate `0.02²` (rad/s), gyro bias `0.0005²`, accelerometer bias `0.05²` per step. The yaw-rate
 term is about the 99th percentile of the simulated car's per-step yaw-rate change (0.015-0.026
-rad/s; RMS 0.005), since a sigma at the RMS still books large steering steps as bias; the earlier `(0.02°)²` was 30x too small, so steering was booked as gyro bias and the heading
+rad/s; RMS 0.005), since a sigma at the RMS still books large steering steps as bias; the earlier `(0.02°/s)²` was a sigma 57.3x smaller (about 3,283x in variance) and ~30x below the 9-12 mrad/s per-step change then observed, so steering was booked as gyro bias and the heading
 drifted by up to 40°. These are initial values, not truths; they are what makes the filter
 trust the model between measurements, and `tools/test.mjs` checks that the choice converges.
 
