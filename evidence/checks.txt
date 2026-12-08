@@ -1,7 +1,7 @@
 # verification log
 
-gated commit: 676cea45e056315fdc39c399cb03880888ff3dc8
-gated tree:   4ea735e62b66106c50b190dcf1131b0b69893d66
+gated commit: 34b88995c1ee73b9acde8952ea0cfcf0ad168a88
+gated tree:   dd814301d9d784e21e88088c267337e91425da6c
 
 This file is the only change committed after the gated tree.
 
@@ -27,6 +27,10 @@ scene 4 — E5 closed loop: EKF -> Stanley, 10 m/s
 scene 5 — A3 dual channel, GNSS lost at 15 s
   detected 18 s (lag 3 s), kept channel B, max separation 3.14 m
   final error A 4.97 m, B 1.6 m, assist inhibited on 24 monitor ticks
+
+scene 6 — temporal lane model, open loop
+  raw frame heading error 4.49° -> filtered 0.75° (5.97x), output sigma 0.93°
+  621 frames accepted, 46 rejected as bad fits
 EXIT=0
 
 ## node tools/test.mjs
@@ -51,19 +55,16 @@ dual channel (A3)
   ok   a dead GNSS receiver is detected within 5 s
   ok   failover keeps the live channel
   ok   the kept channel is closer to truth than the failed one
+lane model
+  ok   temporal lane filter cuts heading noise by at least 3x
+  ok   filtered heading is inside 1.5° (the E5 threshold)
+  ok   bad fits are rejected, not averaged in
 mathematics
   ok   2x2 inverse round-trips to identity
   ok   steering entropy is near zero for a perfectly straight wheel
 
 all tests passed
 EXIT=0
-
-## heading sweep
-# heading sweep (tools/sim.mjs runClosedLoop, seed 4)
-vision 3 deg, bias 0.02 -> final 1.77 m, max-after-5s 2.467 m
-vision 1.5 deg, bias 0.005 -> final -0.012 m, max-after-5s 1.193 m
-vision 0.5 deg, bias 0.002 -> final -0.186 m, max-after-5s 1.176 m
-vision 0.2 deg, bias 0.001 -> final -0.223 m, max-after-5s 1.187 m
 
 ## node tools/verify.mjs
 claims OK — 31 claims, 15 sources, 9 standards, 111 inline citations, all snapshots present
@@ -77,36 +78,3 @@ exit=0
 ## node tools/linkcheck.mjs .
 links OK — 30 relative links across 21 markdown files
 exit=0
-
-## node tools/budget.mjs --config configs/analysis-2k-coarse.json
-budget: analysis-2k-coarse
-  generated layer 2560x1440 @ 30 fps, chunk 1 frames, NFE 1, model 86.6M / d768 / L12
-  cameras 2: rear 1280x720@30, front 1920x1080@30
-
-derivation (all of it arithmetic on this config; nothing borrowed)
-  tokens/chunk T = 3600 (patch 32)
-  generator  linear 2·P·T·NFE  = 0.624 TFLOP
-             attention 4·L·d·T² = 0.478 TFLOP
-  encoder    2·P·T (all cams) = 0.04 TFLOP
-  decoder    2·P·latent cells = 0.562 TFLOP
-  total                        = 1.703 TFLOP per chunk
-  weights 219.8 MB + activations 11.1 MB per chunk
-  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
-  peak convention sparse-int8 for every candidate
-  contract chunk age (per-frame conditioning): 0 ms
-
-hardware     chunk  kfps  pipeline  bw GB/s   mem GB   theta      verdict
------------  -----  ----  --------  --------  -------  ---------  ------------
-orin-nx-16   73 ms  14    185 ms    3.1/102   0.6/16   0.81/0.35  FAIL fps
-agx-orin-64  27 ms  38    113 ms    8.6/205   0.6/64   0.38/0.35  PASS
-thor-t5000*  14 ms  70    93 ms     16.3/273  0.6/128  0.18/0.35  FAIL thermal
-
-sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict
-  orin-nx-16: 147 ms / 37 ms per chunk  →  7-27 fps
-  agx-orin-64: 53 ms / 13 ms per chunk  →  19-75 fps
-  thor-t5000: 28 ms / 7 ms per chunk  →  35-141 fps
-
-power: worst case 142 W at the load, 161.4 W on the 12 V rail; 4.2 h parked on an 840 Wh battery; 1478.4 h on standby
-* derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.
-verdict: 2 of 3 candidates fail; see the failing column per row
-EXIT=0
