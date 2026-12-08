@@ -1,5 +1,7 @@
 # A compute-and-sensor retrofit for a legacy car: generated display, fused localisation, and a driver assistant
 
+*Superseded by the paper [legacy-reality-view.pdf](legacy-reality-view.pdf) (source `paper.tex`), whose numbers are generated from the code and checked by `tools/paper-check.mjs`. Kept as the earlier draft.*
+
 *Working paper, v0.3 — 2026-12-08.  v0.3 corrects the estimator, controller and budget results after a
 review found scoring, covariance and cost-model errors; every number below was regenerated.*
 
