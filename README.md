@@ -1,4 +1,8 @@
-# legacy-reality-view
+# FSD for my Hyundai
+
+The repository was renamed from `legacy-reality-view` on 2026-12-08; the Git history, the paper file
+name (`paper/legacy-reality-view.pdf`) and the internal IDs are unchanged, because they are names of
+artefacts, not of the remote.
 
 A design study for a generated overhead ("drone view") display in a car that was never built for one,
 with a compute-budget calculator and small, deterministic driving simulations to test parts of the idea.
