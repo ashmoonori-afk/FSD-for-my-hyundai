@@ -19,4 +19,8 @@ scene 4 — E5 closed loop: EKF -> Stanley, 10 m/s
 scene 5 — A3 dual channel, GNSS lost at 15 s
   detected 18 s (lag 3 s), kept channel B, max separation 3.14 m
   final error A 4.97 m, B 1.6 m, assist inhibited on 24 monitor ticks
+
+scene 6 — temporal lane model, open loop
+  raw frame heading error 4.49° -> filtered 0.75° (5.97x), output sigma 0.93°
+  621 frames accepted, 46 rejected as bad fits
 EXIT=0

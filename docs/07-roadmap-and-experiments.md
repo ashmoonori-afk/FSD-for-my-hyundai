@@ -10,7 +10,7 @@ decides it and the artifact it leaves behind.
 | E3 | Is the encoder cheap enough on the module? | DINOv2-S on 2 cameras at 224×392, FP16 | < 10 ms per encode | `evidence/e3-encoder.txt` |
 | E4 | Can a route be baked offline? | 10 km drive, 3DGS reconstruction, render the fixed drone pose at 720p | reconstruction < 30 min per km on a desktop; baked render ≥ 24 fps on the module | `evidence/e4-bake.txt` + a sample frame |
 | E5 | Does the hybrid composite look right? | static bake + generated layer + analytic overlay, same pose | no visible seam at the layer boundary; overlay depth-tested correctly | screenshot pair |
-| E6 | Does the generator beat copying the last frame? | fine-tune on pseudo-GT, evaluate causally | PSNR > last-frame copy **and** actor latency < 300 ms | `evidence/e6-eval.json` |
+| E6 | Does the lane model close the loop? | feed the filtered lane heading into the controller and re-run E5 | cross-track RMS < 0.3 m at 12 m/s, no oscillation | `evidence/e6-loop.txt` |
 | E7 | Does it survive 60 s? | rollout, measure drift and actor disappearance | no collapse inside 60 s; invented ratio stable | `evidence/e7-rollout.json` |
 | E8 | Is the invented mask honest? | occlude a known object, check the mask covers it | mask covers ≥ 90 % of the occluded region, false-mark ≤ 10 % | `evidence/e8-mask.txt` |
 | E9 | Does it survive a hot car? | 30 min at max power in a 45 °C box | junction below the derate threshold; no throttle below 70 °C ambient | `evidence/e9-thermal.txt` |

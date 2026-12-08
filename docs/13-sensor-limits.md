@@ -39,7 +39,7 @@ noise and the controller, not heading. That single number decides which upgrades
 
 | option | heading accuracy | rate | cost | verdict |
 |---|---|---|---|---|
-| better lane model (temporal lane fit, two-line sanity, curvature continuity) | 0.8-1.5° | 16 Hz | software only | **first** — pure algorithm, no hardware |
+| better lane model (temporal lane fit, two-line sanity, curvature continuity) | **0.75° measured** (raw frame 4.5°) | 16 Hz | software only | **first** — pure algorithm, no hardware |
 | dual-antenna GNSS with moving baseline | 0.1-0.3° per metre of baseline | 5-10 Hz | two receivers, one board | **second** — a true heading measurement, fixes the bias outright |
 | RTK GNSS (fixed ambiguity) | 0.05-0.1° with a base station | 5-20 Hz | base station or NTRIP service | third: coverage-dependent |
 | wheel speed + steering angle kinematics (single-track) | 0.5-2° while moving | 50 Hz | already have the bus | free, but needs steering-angle calibration |
@@ -50,6 +50,27 @@ noise and the controller, not heading. That single number decides which upgrades
 The two that matter: **a better lane model is free and gets most of the way**, and **dual-antenna GNSS
 is the only cheap way to measure heading directly**. Everything else is a fallback for when one of
 those is unavailable.
+
+## 2a. The lane model, measured
+
+`tools/lanemodel.mjs` is a two-state filter (heading offset and its rate) over per-frame lane fits,
+with a 3σ innovation gate, a confidence weight and a 0.3 s lead term. On a 40 s drive where the truth
+follows the road exactly, with 3° of per-frame noise and a 5 % bad-fit rate:
+
+| | heading error |
+|---|---|
+| raw frame | 4.49° |
+| filtered | **0.75°** |
+| output σ | 0.93° |
+| frames | 621 accepted, 46 rejected (6.9 %) |
+
+`evidence/sim.txt` scene 6. That is the 1.5° threshold from §1 cleared with software alone, which is
+why it is ranked first.
+
+**What is not claimed:** closing the loop on this estimate did not stabilise the current controller.
+The first attempt oscillated (the filter's lag around an aggressive gain), and the second traded
+steady-state error for chatter. That is experiment E6 in `docs/07`, and until it passes, the lane
+model is a measured *measurement* improvement, not a working lane-keeping system.
 
 ## 3. Image analysis: what a better model can and cannot do
 

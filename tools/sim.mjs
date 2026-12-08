@@ -17,7 +17,8 @@
  */
 
 import { EKF, wrap as wrapAngle } from "./ekf.mjs";
-import { stanley, longitudinal, aeb, ldw, DEFAULT_PARAMS, bicycleStep } from "./control.mjs";
+import { LaneTracker, laneFrame } from "./lanemodel.mjs";
+import { stanley, longitudinal, aeb, ldw, pathSample, DEFAULT_PARAMS, bicycleStep } from "./control.mjs";
 
 const P = { ...DEFAULT_PARAMS };
 
@@ -381,6 +382,60 @@ export function runDualChannel({ seed = 9, v = 12, seconds = 30, dt = 0.02, gnss
   };
 }
 
+/**
+ * Scene 6 — the temporal lane model as the heading source.
+ *
+ * Per frame the lane detector gives a heading with ~3° of noise and a bad fit 5 % of the time.
+ * Two runs: raw frames straight into the estimator, and the filtered lane heading into it. The
+ * measure is the heading RMSE and whether the closed loop converges.
+ */
+/**
+ * Scene 6 — the temporal lane model, measured on its own.
+ *
+ * The truth follows the road exactly and the lane detector sees it through 3° of noise with a bad
+ * fit 5 % of the time. Two numbers: the heading error of a raw frame, and of the filtered estimate.
+ * The closed-loop integration of this estimate is experiment E6 (docs/07) and is *not* claimed here:
+ * the first attempt destabilised the loop, and shipping a controller that only works with a perfect
+ * truth would be the kind of result this repository is written against.
+ */
+export function runLaneFilter({ seed = 12, v = 12, seconds = 40, dt = 0.02 } = {}) {
+  const r = rng(seed);
+  const path = roadPath();
+  const tracker = new LaneTracker({ sigmaMeas: (3 * Math.PI) / 180 });
+  let sArc = 0;
+  let rawSq = 0, filtSq = 0, n = 0;
+  const steps = Math.round(seconds / dt);
+
+  for (let k = 0; k < steps; k++) {
+    sArc = Math.min(path.length - 2, sArc + v * dt);
+    const i = Math.floor(sArc), frac = sArc - i;
+    const a = path[i], b = path[Math.min(path.length - 1, i + 1)];
+    const yaw = Math.atan2(b.y - a.y, b.x - a.x);
+    const truePsi = wrapAngle(yaw - pathSample(path, a.x + (b.x - a.x) * frac, a.y + (b.y - a.y) * frac).heading);
+
+    if (k % 3 === 0) {
+      const frame = laneFrame(truePsi, r);
+      tracker.predict(0.06);
+      const before = tracker.measurement.psi;
+      void before;
+      tracker.update(frame.z, frame.confidence);
+      rawSq += (frame.z - truePsi) ** 2;
+      filtSq += (tracker.measurement.psi - truePsi) ** 2;
+      n += 1;
+    }
+  }
+  const deg = (rad) => (rad * 180) / Math.PI;
+  return {
+    scenario: "lane-filter",
+    rawHeadingRmseDeg: round(deg(Math.sqrt(rawSq / Math.max(n, 1))), 2),
+    filteredHeadingRmseDeg: round(deg(Math.sqrt(filtSq / Math.max(n, 1))), 2),
+    improvement: round(Math.sqrt(rawSq / filtSq), 2),
+    accepted: tracker.accepted,
+    rejected: tracker.rejected,
+    outputSigmaDeg: round(deg(tracker.measurement.sigma), 2),
+  };
+}
+
 function main() {
   const clean = runEstimator({ outliersAt: [] });
   const dirty = runEstimator({ outliersAt: [10, 20, 30] });
@@ -389,8 +444,9 @@ function main() {
   const aebRun = runAeb();
   const loop = runClosedLoop();
   const dual = runDualChannel();
+  const lane = runLaneFilter();
   const loopCal = runClosedLoop({ gyroBias: 0.005, visionDeg: 1.5, seed: 6 });
-  if (process.argv.includes("--json")) { console.log(JSON.stringify({ clean, dirty, calibrated, trk, aeb: aebRun, loop, loopCal, dual }, null, 2)); return; }
+  if (process.argv.includes("--json")) { console.log(JSON.stringify({ clean, dirty, calibrated, trk, aeb: aebRun, loop, loopCal, dual, lane }, null, 2)); return; }
 
   console.log("scene 1 — estimator: truth on the road, noisy sensors");
   console.log(`  clean run: GNSS-only RMSE ${clean.gnssRmse} m -> fused ${clean.fusedRmse} m (${clean.improvement}x)`);
@@ -413,6 +469,10 @@ function main() {
   console.log("scene 5 — A3 dual channel, GNSS lost at 15 s");
   console.log(`  detected ${dual.detectedAtS} s (lag ${dual.detectionLagS} s), kept channel ${dual.selected}, max separation ${dual.maxSeparationM} m`);
   console.log(`  final error A ${dual.finalErrorAM} m, B ${dual.finalErrorBM} m, assist inhibited on ${dual.inhibitedChecks} monitor ticks`);
+  console.log("");
+  console.log("scene 6 — temporal lane model, open loop");
+  console.log(`  raw frame heading error ${lane.rawHeadingRmseDeg}° -> filtered ${lane.filteredHeadingRmseDeg}° (${lane.improvement}x), output sigma ${lane.outputSigmaDeg}°`);
+  console.log(`  ${lane.accepted} frames accepted, ${lane.rejected} rejected as bad fits`);
 }
 
 if (process.argv[1]?.endsWith("sim.mjs")) main();

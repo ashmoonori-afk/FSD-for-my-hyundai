@@ -19,6 +19,10 @@ dual channel (A3)
   ok   a dead GNSS receiver is detected within 5 s
   ok   failover keeps the live channel
   ok   the kept channel is closer to truth than the failed one
+lane model
+  ok   temporal lane filter cuts heading noise by at least 3x
+  ok   filtered heading is inside 1.5° (the E5 threshold)
+  ok   bad fits are rejected, not averaged in
 mathematics
   ok   2x2 inverse round-trips to identity
   ok   steering entropy is near zero for a perfectly straight wheel

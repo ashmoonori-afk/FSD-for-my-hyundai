@@ -8,7 +8,7 @@
 
 import { EKF, inv, mul } from "./ekf.mjs";
 import { stanley, aeb, ldw, steeringEntropy, DEFAULT_PARAMS, pathSample } from "./control.mjs";
-import { runEstimator, runTracking, runAeb, roadPath, runClosedLoop, runDualChannel } from "./sim.mjs";
+import { runEstimator, runTracking, runAeb, roadPath, runClosedLoop, runDualChannel, runLaneFilter } from "./sim.mjs";
 
 let failures = 0;
 function check(name, condition, detail) {
@@ -64,6 +64,12 @@ const dual = runDualChannel();
 check("a dead GNSS receiver is detected within 5 s", dual.detectedAtS !== null && dual.detectionLagS <= 5, `lag ${dual.detectionLagS} s`);
 check("failover keeps the live channel", dual.selected === "B", dual.selected);
 check("the kept channel is closer to truth than the failed one", dual.finalErrorBM < dual.finalErrorAM, `B ${dual.finalErrorBM} vs A ${dual.finalErrorAM}`);
+
+console.log("lane model");
+const lane = runLaneFilter();
+check("temporal lane filter cuts heading noise by at least 3x", lane.improvement >= 3, `${lane.improvement}x`);
+check("filtered heading is inside 1.5° (the E5 threshold)", lane.filteredHeadingRmseDeg < 1.5, `${lane.filteredHeadingRmseDeg}°`);
+check("bad fits are rejected, not averaged in", lane.rejected > 0, `${lane.rejected} rejected`);
 
 console.log("mathematics");
 const A = [[4, 7], [2, 6]];
