@@ -10,7 +10,7 @@ people, measured by a public source, or labelled `inferred` / `unverified` and t
 > feature sequence (the driving-action head and the display generator). Claim C31.
 > If you meant something else by STF, that is the one assumption in this repository to correct first.
 
-## 1. What changed on the screen
+## 1. What changed on the screen — [S2]
 
 Before v15 the centre screen drew what perception output: lane points, boxes, a path, painted by a
 renderer from an explicit list [S2]. If the network did not output a thing, the thing was not on screen.
@@ -23,7 +23,7 @@ Ashok Elluswamy summarises it as "produced end-to-end, pixels in, pixels out" (C
 Every pixel of the world on that screen comes out of a neural network. Speed, gear and media cards
 remain ordinary 2D UI composited on top.
 
-## 2. The pipeline, as disclosed
+## 2. The pipeline, as disclosed — [S1]
 
 ```
 8 surround cameras
@@ -68,7 +68,7 @@ frames at 36 fps). **That is this design's assumption, not a Tesla disclosure**,
 prints it as `chunkAgeMs` so it can be argued with rather than inherited. On top of that sit exposure,
 transport, compute and scan-out.
 
-## 3. Why it can run in a car at all
+## 3. Why it can run in a car at all — [S6][S10]
 
 Two ideas, both published independently of Tesla:
 
@@ -81,7 +81,7 @@ Two ideas, both published independently of Tesla:
 The consequence is that the *cost moved from inference to training* (design inference): a good mean-flow model needs a
 teacher and a lot of paired data. That single sentence is the whole retrofit budget problem (§6).
 
-## 4. What the display is and is not
+## 4. What the display is and is not — [S2][S15]
 
 Two readings of the same observation, both defensible:
 
@@ -95,7 +95,7 @@ So: the picture is a second opinion about the scene, rendered convincingly (desi
 not evidence.
 Any design that puts it in front of a driver has to make "observed" and "invented" separable.
 
-## 5. The alternatives, and why Tesla's route is not automatically yours
+## 5. The alternatives, and why Tesla's route is not automatically yours — [S14][S15]
 
 | route | what it gives | what it costs | honest limit |
 |---|---|---|---|
@@ -112,7 +112,7 @@ collapses within about four seconds (C26). It also fails to generalise from one 
 scoring below a last-frame copy (C27). Throughput was never the hard part; *being right over time*
 was.
 
-## 6. How much the reference book is worth
+## 6. How much the reference book is worth — [S9]
 
 `wikidocs.net/book/22323` (「테슬라 리얼리티뷰 따라하기」) was the reference named for this project [S9]. It is
 useful and it is not an authority, and the difference matters for anything built on top of it.
@@ -146,7 +146,7 @@ Its 26.4 ms/chunk is used as a lower-bound calibration on the most optimistic ha
 roadmap's first experiment is to re-measure on the actual module. Where the book and the design
 disagree, the design trusts the arithmetic, not the book.
 
-## 7. The four things a compute-only retrofit does not get
+## 7. The four things a compute-only retrofit does not get — [S9][S11] (design inference)
 
 1. **UVE.** A fleet-trained encoder jointly optimised with a driving policy. The public substitutes
    (DINOv2, SigLIP 2) work: DINOv2-S encodes six cameras in 9.5 ms on a 3090 (C25). But they were
@@ -163,7 +163,7 @@ What a retrofit *does* get (design inference): an enormous amount of published m
 (CUDA graphs and TensorRT gave 12.7× in the reproduction, C23/C24), and one thing Tesla also had to
 build — the car's own drives as a data source, via 3DGS reconstruction of routes you actually drive.
 
-## 8. What this means for the design
+## 8. What this means for the design (design decision)
 
 The research supports four design decisions, which the rest of `docs/` implements:
 

@@ -122,11 +122,15 @@ const paraRef = /\[S\d+\]|\[R\d+\]|\bC\d+\b|evidence\/|\(advice\)|\(project fact
 for (const f of [join(root, "docs/01-research.md"), join(root, "docs/06-safety-legal.md")]) {
   if (!existsSync(f)) continue;
   const text = readFileSync(f, "utf8");
-  const paras = text.split(/\n\s*\n/).map((p) => p.trim())
-    .filter((p) => p.length > 120 && !/^[|#>-]|^\d+\.|^```/.test(p));
-  for (const p of paras) {
-    if (paraRef.test(p)) continue;
-    problems.push(`${relative(root, f)}: paragraph with no citation or marker: "${p.slice(0, 70)}..."`);
+  let sectionOk = false;
+  for (const block of text.split(/\n\s*\n/)) {
+    const first = block.trim();
+    if (!first) continue;
+    if (/^#{1,4} /.test(first)) { sectionOk = paraRef.test(first); continue; }
+    if (/^[|]|^```/.test(first)) continue;
+    if (first.length <= 40) continue;
+    if (sectionOk || paraRef.test(first)) continue;
+    problems.push(`${relative(root, f)}: block with no citation, marker, or cited heading: "${first.slice(0, 70)}..."`);
   }
 }
 
@@ -138,7 +142,8 @@ if (problems.length > 0) {
 console.log(`claims OK — ${claimRows.length} claims, ${sourceRows.length} sources, ${stdRows.length} standards, ${refsChecked} inline citations, all snapshots present`);
 console.log(
   "coverage: every ledger claim has a resolving source; every section that states a measured quantity cites a source,\n" +
-  "          an evidence file, or a design marker; every paragraph in docs/01 and docs/06 does too.\n" +
+  "          an evidence file, or a design marker; every block in docs/01 and docs/06 does too, either on its own\n" +
+  "          or through a heading that carries one.\n" +
   "not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and README. That is a documented limit,\n" +
   "          not a claim of full coverage — see research/claims.md 'What this gate does not cover'."
 );

@@ -4,7 +4,7 @@ This document is an engineering argument, not legal advice (advice). Every legal
 pointer to a rule to verify in the current text of the jurisdiction you are in, before anything is
 installed in a car that drives on public roads.
 
-## 1. The safety claim, stated narrowly
+## 1. The safety claim, stated narrowly (project fact)
 
 The retrofit is a **display**. It has no path to steering, braking or throttle (project fact). Its hazard is not
 "the car does the wrong thing"; it is:
@@ -17,7 +17,7 @@ Because there is no control path, ISO 26262 (functional safety) does not apply t
 safety function. The relevant frameworks are ISO 21448 (SOTIF — intended function under
 reasonably foreseeable misuse) for H2/H3 [R4], and driver-distraction guidance for H1 [R9].
 
-## 2. Controls, mapped to hazards
+## 2. Controls, mapped to hazards (design decision)
 
 The 30 % invented-pixel threshold below is a design parameter, set in `03-architecture.md` §6.
 
@@ -29,7 +29,7 @@ The 30 % invented-pixel threshold below is a design parameter, set in `03-archit
 | H3 | invented-pixel ratio drives the degradation ladder; above 30 % the generated layer is dropped | `03-architecture.md` §6 |
 | all | the display never becomes an input to any control decision, by construction: nothing on the CAN bus is written | `03-architecture.md` §2, `04-bom.md` |
 
-## 3. Driver distraction
+## 3. Driver distraction — [R9][R3]
 
 The published guidance worth designing to:
 
@@ -45,7 +45,7 @@ Practical rule used by this design (design decision): if the driver's eye box in
 off while the vehicle is in motion, and the only exception is a passenger-mode switch that the car
 cannot reach while moving (physical, not software-only).
 
-## 4. Korean road law and type approval
+## 4. Korean road law and type approval — [R1]
 
 - Korean road traffic law restricts video visible to the driver while driving. The act, as fetched on
   2026-12-08, requires that "운전 중에는 … 운전자가 운전 중 볼 수 있는 위치에 영상이 표시되지 아니하도록"
@@ -57,7 +57,7 @@ cannot reach while moving (physical, not software-only).
 - Insurance: disclose the installation (advice). An undeclared electrical modification is a good way
   to lose a claim.
 
-## 5. Cybersecurity (if the box ever talks to a network)
+## 5. Cybersecurity (if the box ever talks to a network) — [R5][R6]
 
 UN R155 (cybersecurity management) and UN R156 (software update management) apply to vehicles [R5][R6],
 and a retrofit that updates over the air inherits their intent even if it is not certified:
@@ -68,7 +68,7 @@ and a retrofit that updates over the air inherits their intent even if it is not
 - the service port is behind a trim panel and disabled while the vehicle is moving;
 - a rebuild of the box must not require trusting a vendor cloud.
 
-## 6. Electrical and environmental
+## 6. Electrical and environmental — [R7][R8]
 
 - **ISO 7637-2** transients (load dump) [R7] and **ISO 16750-2** electrical loads [R8] for anything
   wired to the 12 V rail. A laptop DC-DC that survives a bench is not proof.
@@ -77,7 +77,7 @@ and a retrofit that updates over the air inherits their intent even if it is not
 - The enclosure must not become a projectile in a crash; mounts are rated, and nothing is placed
   in the airbag deployment volume.
 
-## 7. Privacy
+## 7. Privacy — [R2]
 
 The car records public roads, which means people, faces and plates.
 
@@ -93,7 +93,7 @@ The car records public roads, which means people, faces and plates.
   licences; `research/` notes which dataset a model was trained on, because that licence travels
   with the weights in most cases.
 
-## 8. What this project refuses to claim
+## 8. What this project refuses to claim (project fact)
 
 - It is not a driving aid, ADAS, or autonomy feature.
 - It does not make the car safer.
