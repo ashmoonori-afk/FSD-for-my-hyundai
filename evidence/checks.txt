@@ -1,12 +1,47 @@
 # verification log
 
-gated commit: 8056ebc22a430803da64c08e65f864ac4fcf2285
-gated tree:   2335459c433573b864cab7dcf210167469f30ae9
-captured:     2026-12-08T04:46:07Z
+gated commit: c08e3c3e91d6b9d16d6fb616a9badd55b3df0fa7
+gated tree:   c6acdbd05b6ad10f09e2d1e53a33d7043a3e11f9
+captured:     2026-12-08T05:04:11Z
 
 This file is the only change committed after the gated tree.
-Read-back: git diff --name-only 8056ebc22a430803da64c08e65f864ac4fcf2285..HEAD is evidence/checks.txt alone, git status is clean,
-and anonymous git ls-remote returns HEAD of main.
+
+## node tools/sim.mjs
+scene 1 — estimator: truth on the road, noisy sensors
+  clean run: GNSS-only RMSE 2.193 m -> fused 2.516 m (0.87x)
+  with 3 x 56 m GNSS jumps: 3 injected, 59 updates rejected, fused RMSE on the clean stretch 1.144 m
+  calibrated IMU (0.005 rad/s) + 1.5° heading: fused RMSE 1.937 m (1.13x GNSS), 60 rejected
+
+scene 2 — tracking: Stanley on the true pose, tyre-limited plant
+  start 2 m off the path
+  max cross-track after 5 s 0.033 m, final -0.012 m
+  steering saturated 0.9 % of steps
+
+scene 3 — AEB: 20 m/s toward a lead at 12 m/s, 45 m gap, lead brakes at 3 m/s² after 2 s
+  brake request at 0.18 s, minimum gap 1.4 m, collisions 0
+EXIT=0
+
+## node tools/test.mjs
+estimator
+  ok   position RMSE stays within 1.5x of raw GNSS (parity, not magic)
+  ok   three 56 m GNSS jumps are all gated out
+control
+  ok   Stanley settles inside 10 cm after 5 s
+  ok   Stanley does not saturate for more than 5 % of steps
+  ok   cross-track is +1 m when the car sits 1 m left of a +x path
+  ok   AEB requests braking before 3 s
+  ok   AEB stops without contact
+  ok   no brake when the lead is nearly as fast and far away
+  ok   brake when a stopped lead is 8 m ahead at 20 m/s
+  ok   LDW is silent below 31 mph
+  ok   LDW fires beyond the margin above 31 mph
+  ok   LDW is suppressed for 5 s after a blinker
+mathematics
+  ok   2x2 inverse round-trips to identity
+  ok   steering entropy is near zero for a perfectly straight wheel
+
+all tests passed
+EXIT=0
 
 ## node tools/budget.mjs --config configs/legacy-base.json
 budget: legacy-base
@@ -41,109 +76,8 @@ power: worst case 142 W at the load, 161.4 W on the 12 V rail; 4.2 h parked on a
 verdict: 1 of 3 candidates fail; see the failing column per row
 EXIT=0
 
-## node tools/budget.mjs --config configs/legacy-base.json --dense
-budget: legacy-base
-  generated layer 512x288 @ 24 fps, chunk 8 frames, NFE 2, model 48M / d384 / L12
-  cameras 2: rear 1280x720@30, front 1920x1080@30
-
-derivation (all of it arithmetic on this config; nothing borrowed)
-  tokens/chunk T = 4608
-  generator  linear 2·P·T·NFE  = 0.885 TFLOP
-             attention 4·L·d·T² = 0.391 TFLOP
-  encoder    2·P·T (all cams) = 0.317 TFLOP
-  decoder    2·P·latent cells = 0.18 TFLOP
-  total                        = 1.773 TFLOP per chunk
-  weights 238.6 MB + activations 7.1 MB per chunk
-  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
-  peak convention sparse-int8 for every candidate — this run is the dense-equivalent check
-  contract chunk age (per-frame conditioning): 291.7 ms
-
-hardware     chunk   kfps  pipeline  bw GB/s  mem GB   theta      verdict
------------  ------  ----  --------  -------  -------  ---------  ------------
-orin-nx-16   170 ms  47    314 ms    1.4/102  0.6/16   0.81/0.35  FAIL latency
-agx-orin-64  62 ms   129   158 ms    4.0/205  0.6/64   0.38/0.35  PASS
-thor-t5000*  33 ms   243   117 ms    7.5/273  0.6/128  0.18/0.35  FAIL thermal
-
-sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict
-  orin-nx-16: 340 ms / 85 ms per chunk  →  24-94 fps
-  agx-orin-64: 124 ms / 31 ms per chunk  →  65-259 fps
-  thor-t5000: 66 ms / 17 ms per chunk  →  122-486 fps
-
-power: worst case 142 W at the load, 161.4 W on the 12 V rail; 4.2 h parked on an 840 Wh battery; 1478.4 h on standby
-* derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.
-verdict: 2 of 3 candidates fail; see the failing column per row
-EXIT=0
-
-## node tools/budget.mjs --config configs/legacy-thor.json
-budget: legacy-thor
-  generated layer 640x360 @ 30 fps, chunk 4 frames, NFE 1, model 48M / d384 / L12
-  cameras 4: rear 1280x720@30, front 1920x1080@30, left-mirror 1280x720@30, right-mirror 1280x720@30
-
-derivation (all of it arithmetic on this config; nothing borrowed)
-  tokens/chunk T = 3680
-  generator  linear 2·P·T·NFE  = 0.353 TFLOP
-             attention 4·L·d·T² = 0.25 TFLOP
-  encoder    2·P·T (all cams) = 0.317 TFLOP
-  decoder    2·P·latent cells = 0.141 TFLOP
-  total                        = 1.06 TFLOP per chunk
-  weights 142.6 MB + activations 5.7 MB per chunk
-  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
-  peak convention sparse-int8 for every candidate
-  contract chunk age (per-frame conditioning): 100 ms
-
-hardware     chunk  kfps  pipeline  bw GB/s   mem GB   theta      verdict
------------  -----  ----  --------  --------  -------  ---------  -------
-agx-orin-64  15 ms  274   93 ms     10.1/205  0.6/64   0.44/0.12  PASS
-thor-t5000*  8 ms   515   81 ms     19.1/273  0.6/128  0.22/0.12  PASS
-
-sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict
-  agx-orin-64: 29 ms / 7 ms per chunk  →  137-547 fps
-  thor-t5000: 16 ms / 4 ms per chunk  →  257-1029 fps
-
-power: worst case 146 W at the load, 165.9 W on the 12 V rail; 4.1 h parked on an 840 Wh battery; 1478.4 h on standby
-* derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.
-verdict: every candidate clears every check at this resolution
-EXIT=0
-
-## node tools/budget.mjs --config configs/panel-native.json
-budget: panel-native
-  generated layer 1920x1080 @ 30 fps, chunk 8 frames, NFE 2, model 48M / d384 / L12
-  cameras 2: rear 1280x720@30, front 1920x1080@30
-
-derivation (all of it arithmetic on this config; nothing borrowed)
-  tokens/chunk T = 65280
-  generator  linear 2·P·T·NFE  = 12.534 TFLOP
-             attention 4·L·d·T² = 78.548 TFLOP
-  encoder    2·P·T (all cams) = 0.317 TFLOP
-  decoder    2·P·latent cells = 2.53 TFLOP
-  total                        = 93.928 TFLOP per chunk
-  weights 238.6 MB + activations 100.3 MB per chunk
-  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
-  peak convention sparse-int8 for every candidate
-  contract chunk age (per-frame conditioning): 233.3 ms
-
-hardware         chunk    kfps  pipeline  bw GB/s   mem GB   theta      verdict
----------------  -------  ----  --------  --------  -------  ---------  ------------------------
-agx-orin-64      2208 ms  4     2348 ms   0.2/205   0.7/64   0.38/0.35  FAIL fps,latency
-thor-t5000*      1175 ms  7     1283 ms   0.3/273   0.7/128  0.18/0.35  FAIL fps,latency,thermal
-rtx-5090-bench*  290 ms   28    370 ms    1.2/1792  0.7/32   0.04/0.35  FAIL fps,latency,thermal
-
-sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict
-  agx-orin-64: 4416 ms / 1104 ms per chunk  →  2-7 fps
-  thor-t5000: 2349 ms / 587 ms per chunk  →  3-14 fps
-  rtx-5090-bench: 580 ms / 145 ms per chunk  →  14-55 fps
-
-power: worst case 587 W at the load, 667 W on the 12 V rail; 1 h parked on an 840 Wh battery; 1478.4 h on standby
-* derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.
-verdict: 3 of 3 candidates fail; see the failing column per row
-EXIT=0
-
-## node tools/budget.mjs --config configs/bad.json
-budget: INVALID_VALUE: config.display.fps must be a positive number, got 0
-EXIT=2
-
 ## node tools/verify.mjs
-claims OK — 24 claims, 15 sources, 9 standards, 91 inline citations, all snapshots present
+claims OK — 28 claims, 15 sources, 9 standards, 107 inline citations, all snapshots present
 coverage: every ledger claim resolves to a source and a snapshot; every standard and open-source id resolves;
           every section that states a measured quantity cites arithmetic evidence or a design marker;
           every block in docs/01 and docs/06 does too, on its own or through a cited heading.
@@ -152,7 +86,7 @@ not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and REA
 exit=0
 
 ## node tools/linkcheck.mjs .
-links OK — 23 relative links across 13 markdown files
+links OK — 27 relative links across 18 markdown files
 exit=0
 
 ## node tools/limits-check.cjs
