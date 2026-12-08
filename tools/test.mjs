@@ -8,7 +8,7 @@
 
 import { EKF, inv, mul } from "./ekf.mjs";
 import { stanley, aeb, ldw, steeringEntropy, DEFAULT_PARAMS, pathSample } from "./control.mjs";
-import { runEstimator, runTracking, runAeb, roadPath, runClosedLoop, runDualChannel, runLaneFilter } from "./sim.mjs";
+import { runEstimator, runTracking, runAeb, roadPath, runClosedLoop, runDualChannel, runLaneFilter, runE6 } from "./sim.mjs";
 
 let failures = 0;
 function check(name, condition, detail) {
@@ -70,6 +70,15 @@ const lane = runLaneFilter();
 check("temporal lane filter cuts heading noise by at least 3x", lane.improvement >= 3, `${lane.improvement}x`);
 check("filtered heading is inside 1.5° (the E5 threshold)", lane.filteredHeadingRmseDeg < 1.5, `${lane.filteredHeadingRmseDeg}°`);
 check("bad fits are rejected, not averaged in", lane.rejected > 0, `${lane.rejected} rejected`);
+
+console.log("E6 scheduled authority");
+const e6Day = runE6({ scheduled: true, sigmaLat: 0.04, sigmaPsiDeg: 3 });
+const e6Dusk = runE6({ scheduled: true, sigmaLat: 0.25, sigmaPsiDeg: 8 });
+const e6Fixed = runE6({ scheduled: false, sigmaLat: 0.04, sigmaPsiDeg: 3 });
+check("scheduled controller holds inside 1.2 m in daylight", e6Day.crossTrackRmsAfter15sM < 1.2, `${e6Day.crossTrackRmsAfter15sM} m`);
+check("scheduled controller holds inside 1.2 m at dusk", e6Dusk.crossTrackRmsAfter15sM < 1.2, `${e6Dusk.crossTrackRmsAfter15sM} m`);
+check("scheduled controller never saturates", e6Day.saturationRatio === 0 && e6Dusk.saturationRatio === 0, `${e6Day.saturationRatio}/${e6Dusk.saturationRatio}`);
+check("the fixed-gain controller is the one that fails (regression on the finding)", e6Fixed.crossTrackRmsAfter15sM > 3, `${e6Fixed.crossTrackRmsAfter15sM} m`);
 
 console.log("mathematics");
 const A = [[4, 7], [2, 6]];

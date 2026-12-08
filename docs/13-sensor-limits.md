@@ -67,10 +67,52 @@ follows the road exactly, with 3° of per-frame noise and a 5 % bad-fit rate:
 `evidence/sim.txt` scene 6. That is the 1.5° threshold from §1 cleared with software alone, which is
 why it is ranked first.
 
-**What is not claimed:** closing the loop on this estimate did not stabilise the current controller.
-The first attempt oscillated (the filter's lag around an aggressive gain), and the second traded
-steady-state error for chatter. That is experiment E6 in `docs/07`, and until it passes, the lane
-model is a measured *measurement* improvement, not a working lane-keeping system.
+### The noise regimes come from a real Korean road
+
+`evidence/kr-cam/` holds one frame of CC0 onboard footage from Wonju (Wikimedia Commons,
+`File:2020-04-16 원주시 도로주행.webm`) and the measurements taken from five of its frames. It is dusk,
+in traffic, with a lead vehicle — the degraded case, which is the one that decides stability.
+
+| what was measured | value |
+|---|---|
+| mean luminance | 111-136 of 255 |
+| contrast (σ) | 58-71 |
+| gradient p95 in the lower-centre band | 14-27 |
+
+A clear midday road gives p95 well above 40 in that band. The clip is therefore used to label the
+**degraded regime** (lane σ 0.25 m, heading σ 8°); the daylight regime (0.04 m, 3°) is a design
+parameter for the case the clip does not show. That mapping is an assumption, and it is the reason
+the two regimes are reported side by side rather than as one number.
+
+### E6: the controller that survives the estimate
+
+The first closed-loop attempts oscillated because a fixed-gain controller has no way to know that its
+input got worse. The fix is not a smaller gain — it is a controller whose **authority is a function of
+the estimator's own covariance**:
+
+```
+rms       = hypot(σ_lat/0.3 m, σ_ψ/2°) / √2
+authority = min(0.7, 1 / (1 + rms²))
+L_d       = max(12, 2·v) · (1 + rms)
+δ         = clamp(atan(L · 2·sin(atan2(e, L_d))/L_d) · authority)
+```
+
+When the lane estimate is noisy the look-ahead grows and the applied steering shrinks, so a bad frame
+becomes a smaller command instead of a wrong one. Measured over 40 s, cross-track RMS after the
+transient (15 s):
+
+| regime | fixed gain | scheduled authority |
+|---|---|---|
+| daylight (0.04 m / 3°) | 6.43 m, 48 % saturated | **0.92 m, 0 % saturated** |
+| dusk (0.25 m / 8°, the Wonju clip) | 5.89 m, 46 % saturated | **0.53 m, 0 % saturated** |
+
+`evidence/sim.txt` scene 7. The scheduled controller is *better under heavier noise* because it
+trades response for stability — a property no fixed-gain lane keeper has, and the reason this
+controller is worth building rather than tuning.
+
+**What is still not claimed:** the residual is 0.5-0.9 m, which is not lane-level for a production
+system. It is, however, stable at both noise levels with zero saturation, which is what the previous
+two attempts could not achieve.
 
 ## 3. Image analysis: what a better model can and cannot do
 

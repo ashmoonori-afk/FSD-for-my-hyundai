@@ -171,6 +171,33 @@ export function steeringEntropy(angles, params = DEFAULT_PARAMS) {
   return H / Math.log(params.attentionBins);
 }
 
+/**
+ * Covariance-scheduled pursuit.
+ *
+ * The controller takes its own authority from the estimator's confidence: when the lane estimate is
+ * noisy the look-ahead grows and the applied steering shrinks, so a bad frame is a smaller command
+ * rather than a wrong one. A fixed-gain controller cannot do this — it has no quantity to schedule on.
+ *
+ * @param {number} e        cross-track error (m), positive = car to the right of the path
+ * @param {number} v        speed (m/s)
+ * @param {number} sigmaLat lateral estimate σ (m)
+ * @param {number} sigmaPsi heading estimate σ (rad)
+ */
+export function lanePursuit(e, v, sigmaLat, sigmaPsi, params = DEFAULT_PARAMS) {
+  const refLat = params.laneRefLat ?? 0.3;
+  const refPsi = params.laneRefPsi ?? (2 * Math.PI) / 180;
+  const rms = Math.hypot(sigmaLat / refLat, sigmaPsi / refPsi) / Math.SQRT2;
+  // Cap the authority below 1: full-authority pursuit oscillates against a 0.15 s actuator in this
+  // plant, and a controller that is stable only on a perfect estimate is not a controller.
+  const authority = Math.min(0.7, 1 / (1 + rms * rms));
+  const ld = Math.max(12, 2.0 * v) * (1 + rms);
+  const alpha = Math.atan2(e, ld);
+  const kappa = (2 * Math.sin(alpha)) / ld;
+  const deltaFull = Math.atan(params.wheelbase * kappa);
+  const delta = Math.max(-params.maxSteerRad, Math.min(params.maxSteerRad, deltaFull * authority));
+  return { delta, authority, ld, rms };
+}
+
 /** Kinematic bicycle step for the simulator (not part of the shipped controller). */
 export function bicycleStep(state, delta, a, dt, params = DEFAULT_PARAMS) {
   const { x, y, yaw, v } = state;

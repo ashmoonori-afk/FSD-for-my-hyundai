@@ -18,7 +18,7 @@
 
 import { EKF, wrap as wrapAngle } from "./ekf.mjs";
 import { LaneTracker, laneFrame } from "./lanemodel.mjs";
-import { stanley, longitudinal, aeb, ldw, pathSample, DEFAULT_PARAMS, bicycleStep } from "./control.mjs";
+import { stanley, longitudinal, aeb, ldw, pathSample, lanePursuit, DEFAULT_PARAMS, bicycleStep } from "./control.mjs";
 
 const P = { ...DEFAULT_PARAMS };
 
@@ -436,6 +436,64 @@ export function runLaneFilter({ seed = 12, v = 12, seconds = 40, dt = 0.02 } = {
   };
 }
 
+/**
+ * E6 — closing the loop on the lane estimate, with authority scheduled on its covariance.
+ *
+ * Two noise regimes (daylight and degraded) and two controllers: a fixed-gain pursuit and the
+ * covariance-scheduled one. Measures cross-track RMS after 5 s, steering chatter, and saturation.
+ */
+export function runE6({ seed = 21, v = 12, seconds = 40, dt = 0.02, offset = 1.0, sigmaLat = 0.04, sigmaPsiDeg = 3, scheduled = true } = {}) {
+  const r = rng(seed);
+  const path = roadPath();
+  let truth = { x: 0, y: offset, yaw: 0, v };
+  const tracker = new LaneTracker({ sigmaMeas: (sigmaPsiDeg * Math.PI) / 180 });
+  let deltaApplied = 0, deltaPrev = 0, eSq = 0, eN = 0, chatter = 0, sat = 0, maxE = 0;
+  const steps = Math.round(seconds / dt);
+
+  for (let k = 0; k < steps; k++) {
+    const t = k * dt;
+    const sample = pathSample(path, truth.x, truth.y);
+    const truePsi = wrapAngle(truth.yaw - sample.heading);
+    const eMeas = sample.crossTrack + gauss(r) * sigmaLat;
+
+    if (k % 3 === 0) {
+      const frame = laneFrame(truePsi, r, { sigma: (sigmaPsiDeg * Math.PI) / 180 });
+      tracker.predict(0.06);
+      tracker.update(frame.z, frame.confidence);
+    }
+    const m = tracker.measurement;
+    let delta;
+    if (scheduled) {
+      const out = lanePursuit(eMeas, truth.v, sigmaLat, m.sigma, P);
+      delta = out.delta + Math.atan(P.wheelbase * sample.curvature);
+    } else {
+      const ld = Math.max(8, 1.2 * truth.v);
+      delta = Math.atan(P.wheelbase * ((2 * Math.sin(Math.atan2(eMeas, ld))) / ld)) + Math.atan(P.wheelbase * sample.curvature);
+    }
+    const cap = Math.min(P.maxSteerRad, Math.abs(Math.atan((P.aLatMax * P.wheelbase) / Math.max(truth.v * truth.v, 1e-3))));
+    if (Math.abs(delta) > cap) sat += 1;
+    delta = Math.max(-cap, Math.min(cap, delta));
+
+    const e = sample.crossTrack;
+    if (t > 15) { eSq += e * e; eN += 1; chatter += (delta - deltaPrev) ** 2; maxE = Math.max(maxE, Math.abs(e)); }
+    deltaPrev = delta;
+
+    deltaApplied += ((delta - deltaApplied) * dt) / 0.15;
+    truth = bicycleStep(truth, deltaApplied, 0, dt, P);
+  }
+  const deg = (rad) => (rad * 180) / Math.PI;
+  return {
+    scenario: scheduled ? "e6-scheduled" : "e6-fixed",
+    noiseLatM: sigmaLat,
+    noisePsiDeg: sigmaPsiDeg,
+    crossTrackRmsAfter15sM: round(Math.sqrt(eSq / Math.max(eN, 1)), 3),
+    maxCrossTrackM: round(maxE, 3),
+    chatterDegPerStep: round(deg(Math.sqrt(chatter / Math.max(eN, 1))), 3),
+    saturationRatio: round(sat / steps, 3),
+    finalCrossTrackM: round(stanley(truth, path, P).crossTrack, 3),
+  };
+}
+
 function main() {
   const clean = runEstimator({ outliersAt: [] });
   const dirty = runEstimator({ outliersAt: [10, 20, 30] });
@@ -445,8 +503,14 @@ function main() {
   const loop = runClosedLoop();
   const dual = runDualChannel();
   const lane = runLaneFilter();
+  const e6 = [
+    runE6({ scheduled: false, sigmaLat: 0.04, sigmaPsiDeg: 3 }),
+    runE6({ scheduled: true, sigmaLat: 0.04, sigmaPsiDeg: 3 }),
+    runE6({ scheduled: false, sigmaLat: 0.25, sigmaPsiDeg: 8 }),
+    runE6({ scheduled: true, sigmaLat: 0.25, sigmaPsiDeg: 8 }),
+  ];
   const loopCal = runClosedLoop({ gyroBias: 0.005, visionDeg: 1.5, seed: 6 });
-  if (process.argv.includes("--json")) { console.log(JSON.stringify({ clean, dirty, calibrated, trk, aeb: aebRun, loop, loopCal, dual, lane }, null, 2)); return; }
+  if (process.argv.includes("--json")) { console.log(JSON.stringify({ clean, dirty, calibrated, trk, aeb: aebRun, loop, loopCal, dual, lane, e6 }, null, 2)); return; }
 
   console.log("scene 1 — estimator: truth on the road, noisy sensors");
   console.log(`  clean run: GNSS-only RMSE ${clean.gnssRmse} m -> fused ${clean.fusedRmse} m (${clean.improvement}x)`);
@@ -473,6 +537,11 @@ function main() {
   console.log("scene 6 — temporal lane model, open loop");
   console.log(`  raw frame heading error ${lane.rawHeadingRmseDeg}° -> filtered ${lane.filteredHeadingRmseDeg}° (${lane.improvement}x), output sigma ${lane.outputSigmaDeg}°`);
   console.log(`  ${lane.accepted} frames accepted, ${lane.rejected} rejected as bad fits`);
+  console.log("");
+  console.log("scene 7 — E6 closed loop: fixed gain vs covariance-scheduled authority");
+  for (const row of e6) {
+    console.log(`  ${row.scenario.padEnd(14)} noise ${row.noiseLatM} m / ${row.noisePsiDeg}°  ->  RMS ${row.crossTrackRmsAfter15sM} m, final ${row.finalCrossTrackM} m, chatter ${row.chatterDegPerStep}°/step, sat ${(row.saturationRatio*100).toFixed(1)}%`);
+  }
 }
 
 if (process.argv[1]?.endsWith("sim.mjs")) main();

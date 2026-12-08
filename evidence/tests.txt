@@ -23,6 +23,11 @@ lane model
   ok   temporal lane filter cuts heading noise by at least 3x
   ok   filtered heading is inside 1.5° (the E5 threshold)
   ok   bad fits are rejected, not averaged in
+E6 scheduled authority
+  ok   scheduled controller holds inside 1.2 m in daylight
+  ok   scheduled controller holds inside 1.2 m at dusk
+  ok   scheduled controller never saturates
+  ok   the fixed-gain controller is the one that fails (regression on the finding)
 mathematics
   ok   2x2 inverse round-trips to identity
   ok   steering entropy is near zero for a perfectly straight wheel

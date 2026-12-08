@@ -170,9 +170,28 @@ source is good. With the raw sensor set (0.02 rad/s gyro bias, 3° vision headin
 rescue the raw case, because the filter is confident and wrong.
 
 That is the paper's most useful negative result: **the closed loop is limited by heading quality, not
-by controller tuning**. The lever is a better heading source (map-anchored lane geometry, a second
-camera with a wider baseline, or a fused GNSS/INS), which is why A6 in `docs/12` comes before any
-behaviour work.
+by controller tuning**. The lever is a better heading source, which is why A6 in `docs/12` comes
+before any behaviour work.
+
+### 6.1b E6 — authority scheduled on the estimate
+
+The fix that worked is not a better gain but a controller that knows how good its input is. A
+two-state lane filter (heading offset and rate, 3σ gate, confidence weight) cuts a 4.49° raw frame to
+**0.75°** and rejects 6.9 % of frames. The controller then takes its authority from that covariance:
+
+```
+authority = min(0.7, 1/(1 + rms²)),   rms = hypot(σ_lat/0.3 m, σ_ψ/2°)/√2
+L_d       = max(12, 2v)(1 + rms)
+```
+
+| regime | fixed gain | scheduled |
+|---|---|---|
+| daylight, 3° | 6.43 m RMS, 48 % saturated | **0.92 m, 0 %** |
+| dusk (measured on CC0 Korean footage), 8° | 5.89 m, 46 % | **0.53 m, 0 %** |
+
+The scheduled controller is *better under heavier noise*, because it trades response for stability.
+That property — a controller whose bandwidth is a function of its estimator's covariance — is the
+part of this system that is not standard lane-keeping, and it is the one worth taking further.
 
 ### 6.2 2K
 

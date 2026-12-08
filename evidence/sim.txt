@@ -23,4 +23,10 @@ scene 5 — A3 dual channel, GNSS lost at 15 s
 scene 6 — temporal lane model, open loop
   raw frame heading error 4.49° -> filtered 0.75° (5.97x), output sigma 0.93°
   621 frames accepted, 46 rejected as bad fits
+
+scene 7 — E6 closed loop: fixed gain vs covariance-scheduled authority
+  e6-fixed       noise 0.04 m / 3°  ->  RMS 6.427 m, final -3.803 m, chatter 0.179°/step, sat 48.0%
+  e6-scheduled   noise 0.04 m / 3°  ->  RMS 0.916 m, final -0.639 m, chatter 0.355°/step, sat 0.0%
+  e6-fixed       noise 0.25 m / 8°  ->  RMS 5.889 m, final -9.344 m, chatter 0.323°/step, sat 45.8%
+  e6-scheduled   noise 0.25 m / 8°  ->  RMS 0.525 m, final 0.241 m, chatter 0.357°/step, sat 0.0%
 EXIT=0
