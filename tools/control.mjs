@@ -24,10 +24,9 @@ export const DEFAULT_PARAMS = {
   standstillGap: 2.0,       // m
   reactionTime: 1.0,        // s
   aBrakeRef: 6.0,           // m/s²
-  ldwSpeed: 13.9,           // m/s (31 mph, openpilot's floor)
+  ldwMinSpeed: 13.9,        // m/s (31 mph, openpilot's floor)
   ldwMargin: 0.15,          // m
   blinkerCooldown: 5.0,     // s
-  ldwMinSpeed: 13.9,
   attentionWindow: 30,      // s
   attentionBins: 9,
   attentionThreshold: 0.15,
@@ -118,11 +117,12 @@ export function longitudinal(state, target, params = DEFAULT_PARAMS, dt = 0.02) 
   const integralNext = freeze ? integral : integral + eV * dt;
   const derivative = (eV - (state.lastEv ?? eV)) / dt;
 
-  let aCmd = aFf + params.kp * eV + params.ki * integralNext + params.kd * derivative;
-  aCmd = Math.max(params.accelMin, Math.min(params.accelMax, aCmd));
+  const aRaw = aFf + params.kp * eV + params.ki * integralNext + params.kd * derivative;
+  const aCmd = Math.max(params.accelMin, Math.min(params.accelMax, aRaw));
 
   const jerkLimited = Math.max(aPrev - params.jerkMax * dt, Math.min(aPrev + params.jerkMax * dt, aCmd));
-  const saturated = aCmd !== jerkLimited || Math.abs(aCmd) >= params.accelMax || Math.abs(aCmd) <= Math.abs(params.accelMin);
+  // Saturated means a limit actually changed the command: the clamp or the jerk limit.
+  const saturated = aCmd !== aRaw || aCmd !== jerkLimited;
 
   return {
     aCmd: jerkLimited,

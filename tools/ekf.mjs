@@ -198,6 +198,8 @@ export class EKF {
   }
 
   landmark(range, bearing, mx, my, sigmaRange, sigmaBearing) {
+    // At zero range the bearing is undefined; refuse instead of feeding NaN to the gate.
+    if (Math.hypot(mx - this.x[0], my - this.x[1]) < 1e-6) return { accepted: false, d2: NaN };
     const H = zeros(2, N);
     const h = (x) => {
       const dx = mx - x[0], dy = my - x[1];

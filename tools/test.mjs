@@ -7,7 +7,7 @@
  */
 
 import { EKF, inv, mul } from "./ekf.mjs";
-import { stanley, aeb, ldw, steeringEntropy, DEFAULT_PARAMS, pathSample } from "./control.mjs";
+import { stanley, aeb, ldw, longitudinal, steeringEntropy, DEFAULT_PARAMS, pathSample } from "./control.mjs";
 import { runEstimator, runTracking, runAeb, roadPath, runClosedLoop, runDualChannel, runLaneFilter, runE6 } from "./sim.mjs";
 
 let failures = 0;
@@ -25,11 +25,35 @@ check(
   clean.fusedRmse <= clean.gnssRmse * 1.5,
   `fused ${clean.fusedRmse} m vs GNSS ${clean.gnssRmse} m`,
 );
+const prefix = runEstimator({ seconds: 10, outliersAt: [] });
 check(
-  "three 56 m GNSS jumps are all gated out",
-  dirty.rejected >= 3 && dirty.fusedRmse < 1.5,
-  `rejected ${dirty.rejected}, fused ${dirty.fusedRmse} m on the clean stretch`,
+  "the dirty run's pre-jump score equals a clean 10 s run (same samples, same window)",
+  dirty.fusedRmse === prefix.fusedRmse && dirty.gnssRmse === prefix.gnssRmse,
+  `dirty ${dirty.fusedRmse}/${dirty.gnssRmse} m vs 10 s clean ${prefix.fusedRmse}/${prefix.gnssRmse} m`,
 );
+check("fused RMSE before the first jump stays under 1.5 m", dirty.fusedRmse < 1.5, `${dirty.fusedRmse} m over ${dirty.scoredSeconds} s`);
+check(
+  "each of the three injected GNSS jumps is itself rejected",
+  dirty.jumps?.length === 3 && dirty.jumps.every((j) => j.accepted === false),
+  JSON.stringify(dirty.jumps),
+);
+check(
+  "the next ordinary GNSS fix after each jump is accepted again",
+  dirty.jumps?.length === 3 && dirty.jumps.every((j) => j.nextFixAccepted === true),
+  JSON.stringify(dirty.jumps),
+);
+
+const one = new EKF({ x0: [0, 0, 0, 0, 0, 0, 0], p0: [1, 1, 1, 1, 1, 1, 1], q: [0, 0, 0, 0, 0, 0, 0] });
+one.wheelSpeed(0, 1);
+check("posterior variance of a unit prior and unit noise is 0.5 (Joseph form keeps K·R·K')", Math.abs(one.P[3][3] - 0.5) < 1e-12, `got ${one.P[3][3]}`);
+one.gps(0.3, -0.2, 1);
+check("covariance stays symmetric after an update", one.P.every((row, i) => row.every((x, j) => Math.abs(x - one.P[j][i]) < 1e-12)));
+
+
+const atCar = new EKF({ x0: [0, 0, 0, 0, 0, 0, 0], p0: [0.01, 0.01, 0.0001, 1, 1, 1, 1], q: [0, 0, 0, 0, 0, 0, 0] });
+const before = [...atCar.x];
+const onTop = atCar.landmark(0, 0, atCar.x[0], atCar.x[1], 0.1, 0.01);
+check("a landmark at zero range is refused without moving the state", onTop.accepted === false && atCar.x.every((x, i) => x === before[i]));
 
 console.log("control");
 const trk = runTracking();
@@ -41,10 +65,25 @@ const straight = pathSample(path, 100, 1.0);
 // The sign is a control input, not a convention: Stanley steers with it, and a flipped sign drives the
 // car off the road. Exactly one value is correct — the car sits 1 m LEFT of a +x path (y = +1).
 check("cross-track is exactly −1 m when the car sits 1 m left of a +x path", Math.abs(straight.crossTrack - -1.0) < 1e-6, `got ${straight.crossTrack}`);
+const right = pathSample(path, 100, -1.0);
+check("cross-track is +1 m when the car sits 1 m right of a +x path", Math.abs(right.crossTrack - 1.0) < 1e-6, `got ${right.crossTrack}`);
+
+const cruise = longitudinal({ v: 12, vDes: 12 }, null, DEFAULT_PARAMS);
+check("a zero command at target speed is not saturated", cruise.aCmd === 0 && cruise.saturated === false, JSON.stringify(cruise));
+const floor = longitudinal({ v: 30, vDes: 0, aPrev: DEFAULT_PARAMS.accelMin }, null, DEFAULT_PARAMS);
+check("a command clipped at accelMin is saturated", floor.aCmd === DEFAULT_PARAMS.accelMin && floor.saturated === true, JSON.stringify(floor));
+const ceil = longitudinal({ v: 0, vDes: 30, aPrev: DEFAULT_PARAMS.accelMax }, null, DEFAULT_PARAMS);
+check("a command clipped at accelMax is saturated", ceil.aCmd === DEFAULT_PARAMS.accelMax && ceil.saturated === true, JSON.stringify(ceil));
+// dt = 1 s keeps the jerk limit out of the way so the derivative term is visible.
+const step = longitudinal({ v: 12, vDes: 12.1, lastEv: 0 }, null, DEFAULT_PARAMS, 1);
+check("a changing target reaches the derivative term through lastEv", step.aCmd > longitudinal({ v: 12, vDes: 12.1 }, null, DEFAULT_PARAMS, 1).aCmd, JSON.stringify(step));
 
 const aebRun = runAeb();
 check("AEB requests braking before 3 s", aebRun.brakeAtS !== null && aebRun.brakeAtS < 3, `at ${aebRun.brakeAtS} s`);
-check("AEB stops without contact", aebRun.collisions === 0 && aebRun.minGapM > 0.3, `min gap ${aebRun.minGapM} m`);
+check("AEB: no contact over 15 s", aebRun.collisions === 0 && aebRun.minGapM > 0.3, `min gap ${aebRun.minGapM} m`);
+check("AEB reports how the run ended and the terminal speeds", ["stopped", "timeout"].includes(aebRun.reason) && Number.isFinite(aebRun.egoFinalMs) && Number.isFinite(aebRun.elapsedS), JSON.stringify(aebRun));
+const shortRun = runAeb({ seconds: 3 });
+check("a horizon too short to stop is reported as a timeout, not a stop", shortRun.reason === "timeout" && shortRun.egoFinalMs > 0, JSON.stringify(shortRun));
 
 const clear = aeb(60, 20, 19, DEFAULT_PARAMS);
 check("no brake when the lead is nearly as fast and far away", clear.state === "clear", clear.state);
