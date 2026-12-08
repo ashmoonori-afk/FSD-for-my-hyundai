@@ -1,7 +1,7 @@
 # 09 — Control: steering, speed and the alarm equations
 
 Everything here consumes the estimator in `08`. The equations are the ones implemented in
-`tools/control.mjs`, and the numbers in the tables are the parameters in `configs/control.json`.
+`tools/control.mjs`, and the numbers in the tables are `DEFAULT_PARAMS` in `tools/control.mjs`.
 
 ## 1. Lateral: Stanley, with curvature feed-forward
 

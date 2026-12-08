@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Relative link gate. Walks every markdown file and checks that each non-http link target exists
- * on disk (anchors and query strings are stripped). External URLs are not fetched: a link checker
+ * on disk (anchors and query strings are stripped), and that every code-span file path such as
+ * `tools/sim.mjs` exists relative to the file or the repository root. External URLs are not fetched: a link checker
  * that fails when a newspaper moves a page is a link checker people disable.
  *
  * Usage: node tools/linkcheck.mjs [root]
@@ -28,7 +29,12 @@ const problems = [];
 let links = 0;
 for (const file of files) {
   const text = readFileSync(file, "utf8");
-  const stripped = text.replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, "");
+  const unfenced = text.replace(/```[\s\S]*?```/g, "");
+  for (const m of unfenced.matchAll(/`([\w.\/-]+\/[\w.-]+\.(?:md|mjs|cjs|json|txt|svg))`/g)) {
+    links += 1;
+    if (!existsSync(join(root, m[1])) && !existsSync(join(dirname(file), m[1]))) problems.push(`${relative(root, file)} -> \`${m[1]}\``);
+  }
+  const stripped = unfenced.replace(/`[^`]*`/g, "");
   for (const m of stripped.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
     const raw = m[1].trim();
     if (/^(https?:|mailto:|#)/.test(raw)) continue;

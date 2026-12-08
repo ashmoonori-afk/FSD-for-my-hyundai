@@ -107,7 +107,7 @@ Two numbers, not one:
   Tesla disclosure (`01-research.md` §2); the tool prints the resulting `chunkAgeMs` = `(chunk_frames − 1) / fps`
   = 292 ms at 24 fps. This is the number that matters when a driver taps the screen.
 
-For comparison, hands-on reviews of Tesla's own implementation report about one second (C21). The
+For comparison, hands-on reviews of Tesla's own implementation report about one second (C21 (background), a press report rather than a measurement). The
 retrofit wins on latency by rendering a *smaller, less complete* picture — that is the trade the
 pixel wall forces.
 

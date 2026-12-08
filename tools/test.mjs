@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Tests for the estimator and the controllers. Each one names what it is testing and the failure it
+ * Tests for the estimator, the controllers, the budget model and the document gates. Each one names what it is testing and the failure it
  * would report, so a red run says which claim broke.
  *
  * Usage: node tools/test.mjs
@@ -11,7 +11,9 @@ import { stanley, aeb, ldw, longitudinal, steeringEntropy, DEFAULT_PARAMS, pathS
 import { runEstimator, runTracking, runAeb, roadPath, runClosedLoop, runDualChannel, runLaneFilter, runE6 } from "./sim.mjs";
 import { loadConfig, workOf, evaluate } from "./budget.mjs";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 let failures = 0;
 function check(name, condition, detail) {
@@ -170,6 +172,32 @@ for (const [name, mutate] of [
   const r = cli(mutate);
   check(`${name} is a named config error (exit 2)`, r.status === 2 && r.err.startsWith("budget: "), JSON.stringify(r));
 }
+
+console.log("gates");
+// Each gate runs on a temporary copy of the documents with one deliberate break; the clean copy must pass.
+const gate = (script, edit) => {
+  const dir = mkdtempSync(join(tmpdir(), "lrv-gate-"));
+  try {
+    for (const p of ["docs", "research", "paper", "README.md", "tools", "evidence", "configs", "diagrams"]) cpSync(p, join(dir, p), { recursive: true });
+    if (edit) {
+      const f = join(dir, edit.file);
+      const text = readFileSync(f, "utf8");
+      const next = edit.change(text);
+      if (next === text) throw new Error(`fixture edit did not apply to ${edit.file}`);
+      writeFileSync(f, next);
+    }
+    return spawnSync(process.execPath, [join(dir, "tools", script), dir], { cwd: dir, encoding: "utf8" }).status;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+for (const script of ["verify.mjs", "linkcheck.mjs", "limits-check.cjs"]) check(`${script} passes the unmodified documents`, gate(script) === 0);
+check("verify rejects a bare reference-only source used as evidence", gate("verify.mjs", { file: "docs/02-limits.md", change: (t) => t.replace("| S1 S5 (8 cameras)", "| S11 S5 (8 cameras)") }) === 1);
+check("verify rejects a claim that rests only on a reference-only source", gate("verify.mjs", { file: "docs/03-architecture.md", change: (t) => t.replace(/C21 \(background[^)]*\)/, "C21") }) === 1);
+check("verify rejects a moving branch name as a pin", gate("verify.mjs", { file: "research/open-source.md", change: (t) => t.replace("| bf60cd7 |", "| master 2026-12-08 |") }) === 1);
+check("linkcheck rejects a code-span path that does not exist", gate("linkcheck.mjs", { file: "docs/09-control.md", change: (t) => t.replace("`tools/control.mjs`", "`configs/control.json`") }) === 1);
+check("limits gate rejects swapping L15's blocked status with another row", gate("limits-check.cjs", { file: "docs/02-limits.md", change: (t) => t.replace(/(\| L14 .*\| )partial \|/, "$1blocked |").replace(/(\| L15 .*\| )blocked \|/, "$1partial |") }) === 1);
+check("limits gate rejects an empty confidence cell", gate("limits-check.cjs", { file: "docs/02-limits.md", change: (t) => t.replace(/(\| L4 .*\| )medium (\| mitigated \|)/, "$1 $2") }) === 1);
 
 console.log("mathematics");
 const A = [[4, 7], [2, 6]];

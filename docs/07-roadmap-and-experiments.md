@@ -3,18 +3,18 @@
 Ordered so that every step can kill the design cheaply. Each experiment names the number that
 decides it and the artifact it leaves behind.
 
-| # | question | method | pass criterion | leaves behind |
+| # | question | method | pass criterion | would leave behind (none of these has been run) |
 |---|---|---|---|---|
-| E1 | Is the budget model within 2× on the real module? | run a dummy 12-layer DiT at 512×288, NFE 2, TensorRT, on the module at its configured power | measured chunk time inside the printed efficiency band | `evidence/e1-module-chunk.txt` |
-| E2 | How bad is the time base? | flash an LED in all cameras, log `t_capture`, compare across 30 min and against PPS | skew stable and < 17 ms after calibration; clock drift < 1 ms/min | `evidence/e2-timesync.txt` |
-| E3 | Is the encoder cheap enough on the module? | DINOv2-S on 2 cameras at 224×392, FP16 | < 10 ms per encode | `evidence/e3-encoder.txt` |
-| E4 | Can a route be baked offline? | 10 km drive, 3DGS reconstruction, render the fixed drone pose at 720p | reconstruction < 30 min per km on a desktop; baked render ≥ 24 fps on the module | `evidence/e4-bake.txt` + a sample frame |
+| E1 | Is the budget model within 2× on the real module? | run a dummy 12-layer DiT at 512×288, NFE 2, TensorRT, on the module at its configured power | measured chunk time inside the printed efficiency band | evidence/e1-module-chunk.txt (planned) |
+| E2 | How bad is the time base? | flash an LED in all cameras, log `t_capture`, compare across 30 min and against PPS | skew stable and < 17 ms after calibration; clock drift < 1 ms/min | evidence/e2-timesync.txt (planned) |
+| E3 | Is the encoder cheap enough on the module? | DINOv2-S on 2 cameras at 224×392, FP16 | < 10 ms per encode | evidence/e3-encoder.txt (planned) |
+| E4 | Can a route be baked offline? | 10 km drive, 3DGS reconstruction, render the fixed drone pose at 720p | reconstruction < 30 min per km on a desktop; baked render ≥ 24 fps on the module | evidence/e4-bake.txt (planned) + a sample frame |
 | E5 | Does the hybrid composite look right? | static bake + generated layer + analytic overlay, same pose | no visible seam at the layer boundary; overlay depth-tested correctly | screenshot pair |
 | E6 | Does the lane model close the loop? | covariance-scheduled pursuit on the filtered lane estimate, two noise regimes | cross-track RMS < 1.2 m and zero saturation in both regimes | `evidence/sim.txt` scene 7 |
-| E7 | Does it survive 60 s? | rollout, measure drift and actor disappearance | no collapse inside 60 s; invented ratio stable | `evidence/e7-rollout.json` |
-| E8 | Is the invented mask honest? | occlude a known object, check the mask covers it | mask covers ≥ 90 % of the occluded region, false-mark ≤ 10 % | `evidence/e8-mask.txt` |
-| E9 | Does it survive a hot car? | 30 min at max power in a 45 °C box | junction below the derate threshold; no throttle below 70 °C ambient | `evidence/e9-thermal.txt` |
-| E10 | Does the ladder work under fault? | pull a camera, stall the renderer, overheat | every transition fires on its named trigger and is logged | `evidence/e10-ladder.txt` |
+| E7 | Does it survive 60 s? | rollout, measure drift and actor disappearance | no collapse inside 60 s; invented ratio stable | evidence/e7-rollout.json (planned) |
+| E8 | Is the invented mask honest? | occlude a known object, check the mask covers it | mask covers ≥ 90 % of the occluded region, false-mark ≤ 10 % | evidence/e8-mask.txt (planned) |
+| E9 | Does it survive a hot car? | 30 min at max power in a 45 °C box | junction below the derate threshold; no throttle below 70 °C ambient | evidence/e9-thermal.txt (planned) |
+| E10 | Does the ladder work under fault? | pull a camera, stall the renderer, overheat | every transition fires on its named trigger and is logged | evidence/e10-ladder.txt (planned) |
 
 ## Order and cost
 
