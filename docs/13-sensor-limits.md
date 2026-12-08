@@ -120,9 +120,12 @@ transient (15 s):
 | daylight (0.04 m / 3°) | 6.43 m, 48 % saturated | **0.92 m, 0 % saturated** |
 | dusk (0.25 m / 8°, the Wonju clip) | 5.89 m, 46 % saturated | **0.53 m, 0 % saturated** |
 
-`evidence/sim.txt` scene 7. The scheduled controller is *better under heavier noise* because it
-trades response for stability — a property no fixed-gain lane keeper has, and the reason this
-controller is worth building rather than tuning.
+`evidence/sim.txt` scene 7 (seed 21, scored after 15 s of 40 s). These are two complete
+configurations, not a covariance ablation: the fixed controller uses a look-ahead of `max(8, 1.2·v)`
+and full authority, the scheduled one `max(12, 2·v)·(1 + rms)` and a capped authority, so the gap
+cannot be attributed to the schedule alone. A matched-look-ahead, single-variable ablation has not
+been run. E6 also reads only the lane tracker's sigma, and its curvature feed-forward comes from the
+true path, not from the tracker.
 
 **What is still not claimed:** the residual is 0.5-0.9 m, which is not lane-level for a production
 system. It is, however, stable at both noise levels with zero saturation, which is what the previous
@@ -175,14 +178,17 @@ failures that matter and the channel that covers each:
 
 | failure | covered by |
 |---|---|
-| one GNSS receiver dies or is spoofed | second receiver + freshness timeout (`tools/sim.mjs` scene 5) |
+| one GNSS receiver dies | second receiver + freshness timeout (`tools/sim.mjs` scene 5 cuts receiver A once; spoofing is not simulated) |
 | GNSS denied (tunnel, urban canyon) | lidar map matching + wheel/steering kinematics |
 | camera blinded (sun, rain, dirt) | the other channels continue; vision heading is dropped, not faked |
 
 `tools/sim.mjs` scene 5 shows the freshness rule working. With GNSS lost at 15 s, no tick crosses
 the disagreement gates (3 m, 0.08 rad) before the loss; the monitor alarms at 18 s, 3 s after it,
 when channel A's last fix is stale, and keeps channel B. A ends 0.32 m from truth and B 0.07 m
-(`evidence/sim.txt`). The earlier result, an alarm 5.5 s *before* the loss that kept channel A, came
+(`evidence/sim.txt`). After the alarm steering is inhibited and no channel steers, so the scene
+shows "one receiver lost, steering inhibited", not fail-operational driving; the longitudinal
+controller is not inhibited in any scene, and each channel samples its own wheel, gyro and vision
+noise rather than sharing one stream. The earlier result, an alarm 5.5 s *before* the loss that kept channel A, came
 from the yaw-rate process-noise defect in §1, not from the monitor.
 
 ## 5. The upgrade order this produces

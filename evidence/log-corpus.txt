@@ -1,21 +1,22 @@
-# log-scene corpus evidence (docs/16)
+# log-scene corpus evidence (docs/16), regenerated on main 574194b
+# both logs are synthetic fixtures (tools/logsim.mjs, seeds 31 and 32, 8 s); no real drive is involved
 
-## fixtures
-log OK — 1219 records, 8 segments, kinds gyro,control,wheel,vision,lane,lead,gnss
-log OK — 1191 records, 8 segments, kinds gyro,control,wheel,vision,lane,lead,gnss
+## fixtures, generated the way the corpus generates them
+wrote 1556 records in 10 segments, 305655 bytes, drops 0
+log OK — 1222 records, 8 segments, kinds lead,control,wheel,gyro,vision,lane,gnss
+wrote 1556 records in 10 segments, 305612 bytes, drops 0
+log OK — 1221 records, 8 segments, kinds control,wheel,gyro,vision,lane,lead,gnss
 
-## loop on logs
-loop — 6 candidates over 2 rounds, corpus 6c1bce79b2c9
+## loop on logs (into new files)
+loop — 6 candidates (grid 6) over 1 round(s) run of 2 allowed, corpus 052e0f3d4504
 stop: no-test-improvement after 0 accepted round(s)
 proposal: {}
 exit=0
+identical to the shipped ledger and proposal
 
 ## verify
-ledger OK — reproduced no-test-improvement, config 44136fa355b3
+ledger OK — 1 round(s) replayed row for row, no-test-improvement, config 44136fa355b3, proposal matches
 exit=0
 
 ## decisions
-round 1 reject no-test-improvement train 0.069 test 0.141 base 0.141
-
-## a tampered log invalidates the corpus
-LOGSCENE_UNHEALTHY: x: logcheck refused C:\tmp\tmp.VAUg9BJB6M\t: C:\tmp\tmp.VAUg9BJB6M\t: manifest.j
+round 1 reject no-test-improvement train 0.2006 test 0.1336 base 0.1337 collisions/gap not evaluated

@@ -31,18 +31,18 @@ Five properties, in priority order:
 | G1 | the corpus is a declared file: scene ids, parameters, and a fixed train/test split | `loop` refuses a corpus without a `split` |
 | G2 | evaluation is deterministic: the same corpus + config yields identical metrics | test runs it twice and compares |
 | G3 | every metric is declared in the corpus, with its direction | undeclared metric is an error |
-| G4 | a candidate with a collision or `maxCrossTrack > gate` is rejected outright | a deliberately bad candidate is rejected with `gate` named |
+| G4 | a candidate with a collision or `maxCrossTrack > gate` is rejected outright; the peak covers every step of a scene, and an unmeasured metric fails | a deliberately bad candidate is rejected with `gate` named |
 | G5 | tuning never evaluates the test split | the engine asserts the split it used |
 | G6 | acceptance is judged on the test split, not the tuned score | a candidate that wins on train and loses on test is rejected |
 | G7 | every rejected candidate is recorded with the metric that failed | ledger has a `rejections` array |
-| G8 | the ledger is append-only and carries corpus and config hashes | re-running appends; `verify` recomputes both hashes |
-| G9 | `verify` reproduces every decision from the ledger | `loop verify` exits 0 on its own ledger, 1 on a tampered one |
-| G10 | parameters are bounded; a value outside its range is an error | test with an out-of-range candidate |
+| G8 | the ledger is written whole after a successful run and carries corpus and config hashes; an existing ledger or proposal is never overwritten without `--replace` | a failed run leaves the old ledger byte for byte |
+| G9 | `verify` replays the corpus and compares the whole ledger row for row, and the proposal byte for byte when given | `loop verify` exits 0 on its own ledger, 1 with a row removed or a score altered |
+| G10 | parameters are bounded; a value outside its range, a brake threshold at or above the warning threshold, or a grid above 256 candidates is an error | tests for each |
 | G11 | the grid is finite and printed | `loop` prints the grid size and every axis |
-| G12 | ties break deterministically (lower parameter first) | two identical candidates produce the same winner |
+| G12 | ties break deterministically: on equal metrics the first candidate in grid order stays | equal scores on distinct parameters keep the first |
 | G13 | the engine never writes into the source tree except the ledger and the proposal | `git status` after a run shows only those |
 | G14 | the proposal is a valid controller config (schema-checked) | `loop` validates before writing |
-| G15 | rounds are bounded (default 3) | a corpus that keeps improving stops at the bound |
+| G15 | rounds are bounded (default 2, at most 3) | a corpus that keeps improving stops at the bound |
 | G16 | each round records the winner and the delta against the previous round | ledger `rounds[]` |
 | G17 | a corrupt corpus fails closed | test with a malformed JSON |
 | G18 | ordering is deterministic (scene id, then parameter order) | the printed evaluation order is repeated |
@@ -65,8 +65,18 @@ Everything is a gap. The engine is new; that is why the checklist comes first.
 
 ## 4. What the loop tunes, and what it refuses to tune (design decision)
 
-Tunable: `stanleyK`, `aLatMax`, `headwayTime`, `ttcWarn`, `ttcBrake` — the five constants that change
-behaviour without changing structure.
+Tunable: `laneCap`, `laneRefLat`, `laneRefPsi`, `ttcWarn`, `ttcBrake` — the five constants that change
+behaviour without changing structure. The shipped grid varies only `laneCap` and `laneRefLat`. TTC
+values can be searched only when the corpus has an AEB scene that measures them. The search domains in
+`tools/loop.mjs` are offline sanity bounds for a simulation, not an agreed vehicle envelope; widening
+them, or treating a proposal as deployable, is the owner's decision.
+
+The decision rule: rank passing candidates by lower train cross-track RMS, then larger minimum gap; on
+an exact tie the first in grid order stays. The winner is accepted only if it passes the gate on the
+held-out split, improves the held-out RMS by **more than 1 %**, and loses no more than 0.2 m of
+minimum simulated gap where that metric exists. The held-out split is a validation split used for
+acceptance, not an independent test set. Every round enumerates the same full grid; a second round
+that re-evaluates the same candidates is a stopping check, not further learning.
 
 Refused: the estimator's process noise (that is a modelling claim, not a preference), the safety gate
 itself, the queues' limits, and anything in `tools/ekf.mjs`. A loop that can widen its own safety
@@ -85,17 +95,17 @@ either changes the corpus hash and invalidates every old ledger.
 | G1 | PASS | `the corpus loads with a declared split` / `a corpus with no split is refused` |
 | G2 | PASS | `two runs produce the same decisions` |
 | G3 | PASS | metrics declared in the corpus; a missing metric is a `LOOP_CORPUS_INVALID` error |
-| G4 | PASS | `the gate rejects a collision outright` |
+| G4 | PASS | `the gate rejects a collision outright`, `an early lane departure fails the gate`, `invalid search inputs and unmeasured metrics fail closed` |
 | G5 | PASS | `evaluation on train never touches a test scene` |
-| G6 | PASS | `the shipped corpus accepts at least one round on the test split` and `a round that cannot beat the test baseline is rejected` |
+| G6 | PASS | `every accepted round beat its test baseline by more than 1 %` (it does not require a win; `evidence/loop.txt`) and `a round that cannot beat the test baseline is rejected` |
 | G7 | PASS | rejections carry `reason`; both the gate and the test-baseline reasons appear in the ledger |
-| G8 | PASS | `the ledger carries both hashes` |
-| G9 | PASS | `verify` reproduces; a tampered decision is caught (`evidence/loop.txt`) |
-| G10 | PASS | `an unknown parameter is refused` |
+| G8 | PASS | `the ledger carries both hashes`; `a run refuses to overwrite, and a failed evaluation leaves the old ledger untouched` |
+| G9 | PASS | `verify rejects a ledger with a candidate removed or a score altered`; `tools/check.mjs` replays both shipped ledgers and proposals |
+| G10 | PASS | `an unknown parameter is refused`; `invalid search inputs ... fail closed` |
 | G11 | PASS | `the grid is finite, ordered and stable` |
-| G12 | PASS | same test: identical runs pick the identical winner |
-| G13 | PASS | the engine writes only `evidence/loop-ledger.jsonl` and `configs/loop-proposal.json` |
-| G14 | PASS | `writeProposal` merges defaults and refuses a missing parameter |
+| G12 | PASS | `an exact tie keeps the first candidate in grid order` |
+| G13 | PASS | the engine writes only the `--ledger` and `--proposal` paths it is given, through a temp file and a rename |
+| G14 | PASS | `proposalFor` merges defaults and validates every parameter before anything is written |
 | G15 | PASS | `rounds above three are refused` |
 | G16 | PASS | `every decision records the train and test metrics` |
 | G17 | PASS | `malformed JSON fails closed` |
@@ -103,7 +113,9 @@ either changes the corpus hash and invalidates every old ledger.
 
 ## 6. What the first accepted round actually did
 
-Round 1 accepted `laneCap 0.4` with the held-out cross-track falling from **1.017 m to 0.752 m**; round 2
-found nothing further and stopped. The largest contributor was not a controller gain but the
+Round 1 accepted `laneCap 0.4` with the held-out cross-track falling from **1.017 m to 0.752 m** and the
+held-out minimum gap unchanged at **1.44 m**; round 2 re-evaluated the same grid, found nothing further
+and stopped. That is one synthetic comparison on one held-out E6 scene and one AEB scene, not evidence
+of vehicle safety or of independent effectiveness. The largest contributor was not a controller gain but the
 **authority cap** — the same knob E6 introduced — which is the honest result: the loop's first win is
 "steer less when the estimate is noisy", not "steer better".

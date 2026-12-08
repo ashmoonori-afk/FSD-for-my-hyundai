@@ -1,19 +1,22 @@
-# self-improvement loop evidence (docs/15)
+# self-improvement loop evidence (docs/15), regenerated on main 574194b
 
-## run
-loop — 12 candidates over 2 rounds, corpus a374b4198207
+## run (into new files; the shipped ledger is never overwritten without --replace)
+loop — 12 candidates (grid 6) over 2 round(s) run of 2 allowed, corpus a87c2c9b098d
 stop: no-test-improvement after 1 accepted round(s)
 proposal: {"laneCap":0.4,"laneRefLat":0.3,"laneRefPsi":0.035,"ttcWarn":2.5,"ttcBrake":1.6}
 exit=0
 
-## verify its own ledger
-ledger OK — reproduced no-test-improvement, config f407572488e1
+## the new run is byte-identical to the shipped ledger and proposal
+identical
+
+## verify the shipped ledger row for row, with its proposal
+ledger OK — 2 round(s) replayed row for row, no-test-improvement, config f407572488e1, proposal matches
 exit=0
 
 ## decision trail
-round 1 accept accepted-on-test train 0.717 test 0.752 base 1.017
-round 2 reject no-test-improvement train 0.717 test 0.752 base 0.752
+round 1 accept accepted-on-test train 0.717 test 0.752 base 1.017 gap 1.44 base gap 1.44
+round 2 reject no-test-improvement train 0.717 test 0.752 base 0.752 gap 1.44 base gap 1.44
 
-## tampered ledger
-ledger: a round decision changed
+## a ledger with one candidate row removed
+ledger: row count changed: 13 on disk, 15 replayed; row 10 differs from the replay
 exit=1

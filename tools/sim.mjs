@@ -43,7 +43,8 @@ const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
  * is a random walk, so its sigma must cover how fast the plant's yaw rate really changes: 0.02 rad/s
  * per step is about the 99th percentile of the per-step change in the closed-loop scenes (0.015-0.026;
  * RMS 0.005). A sigma at the RMS (0.005-0.01) still books the larger steering steps as bias (44-63 deg
- * heading drift in scene 5). At (0.02 deg/s)^2, 30x too small, every steering change was booked as
+ * heading drift in scene 5). At (0.02 deg/s)^2 - a sigma 57.3x smaller than this one and ~30x below the
+ * plant's per-step change then observed (9-12 mrad/s RMS) - every steering change was booked as
  * gyro bias, the heading drifted by up to 40 deg and the chi-square gate then locked vision heading out.
  */
 export const Q = [0.02 ** 2, 0.02 ** 2, ((0.1 * Math.PI) / 180) ** 2, 0.1 ** 2, 0.02 ** 2, 0.0005 ** 2, 0.05 ** 2];

@@ -11,10 +11,7 @@
  * Usage: node tools/logsim.mjs <new-dir> [--seconds 20] [--seed 3]
  */
 
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { openLogger } from "./logger.mjs";
+import { LoggerError, openLogger } from "./logger.mjs";
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -108,7 +105,11 @@ function main(argv) {
   const num = (name, dflt) => { const i = argv.indexOf(name); return i > 0 ? Number(argv[i + 1]) : dflt; };
   const seconds = num("--seconds", 20), seed = num("--seed", 3);
   if (!dir || !(seconds > 0) || !Number.isInteger(seed)) { console.error("usage: node tools/logsim.mjs <new-dir> [--seconds N] [--seed N]"); process.exit(2); }
-  const { manifest } = generate(dir, { seconds, seed });
+  let manifest;
+  try { ({ manifest } = generate(dir, { seconds, seed })); } catch (e) {
+    if (e instanceof LoggerError) { console.error(`logsim: ${e.code}: ${e.message}`); process.exit(2); }
+    throw e;
+  }
   console.log(`wrote ${manifest.stats.records} records in ${manifest.stats.segments} segments, ${manifest.stats.bytes} bytes, drops ${manifest.stats.dropped}`);
 }
 
