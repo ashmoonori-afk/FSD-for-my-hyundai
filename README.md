@@ -22,6 +22,8 @@ a car that was never wired for it*.
 | [claims](research/claims.md) | every claim with a status and a source id |
 | [sources](research/sources.md) | S1-S15 with snapshots |
 
+![Architecture](diagrams/architecture.svg)
+
 ## What is in here
 
 - **Research** (`docs/01-research.md`, `research/`): the disclosed pipeline — a shared UVE feature
