@@ -10,4 +10,9 @@ scene 2 — tracking: Stanley on the true pose, tyre-limited plant
 
 scene 3 — AEB: 20 m/s toward a lead at 12 m/s, 45 m gap, lead brakes at 3 m/s² after 2 s
   brake request at 0.18 s, minimum gap 1.4 m, collisions 0
+
+scene 4 — E5 closed loop: EKF -> Stanley, 10 m/s
+  max cross-track after 5 s 2.943 m, final 1.95 m
+  assist active 97.5 % of steps, inhibited 2.5 %, final sigma 0.692 m
+  calibrated sensors (0.005 rad/s, 1.5°): max after 5 s 1.818 m, final 0.01 m
 EXIT=0

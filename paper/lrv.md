@@ -159,7 +159,34 @@ Steering and brake commands leave through a microcontroller that enforces per-ca
 watchdog, in the pattern of [O12]. The application cannot bypass it, and the estimator can inhibit
 the controller before it asks (`trace(P_pos) > (3 m)²`, invented-support fraction, lane disagreement).
 
-## 6. Coupling the display to the assistant
+## 6. Closing the loop, and what 2K costs (evidence/sim.mjs)
+
+### 6.1 E5 — filter and controller together
+
+Running Stanley on the fused state (10 m/s, 1 m initial offset) converges only when the heading
+source is good. With the raw sensor set (0.02 rad/s gyro bias, 3° vision heading) the car settles at
+**1.95 m** of cross-track and stays there; with a calibrated IMU and 1.5° heading it reaches
+**1 cm**. The inhibit guard (drop assist when `sigma_pos > 1.5 m`) removes 2.5 % of steps and does not
+rescue the raw case, because the filter is confident and wrong.
+
+That is the paper's most useful negative result: **the closed loop is limited by heading quality, not
+by controller tuning**. The lever is a better heading source (map-anchored lane geometry, a second
+camera with a wider baseline, or a fused GNSS/INS), which is why A6 in `docs/12` comes before any
+behaviour work.
+
+### 6.2 2K
+
+For analysis, token count decides and resolution only sets it through the patch size:
+
+| analyser | tokens | TFLOP/frame | AGX Orin | Thor |
+|---|---|---|---|---|
+| 2K, patch 16 | 14,400 | 10.74 | 4 fps | 8 fps |
+| 2K, patch 32 | 3,600 | 1.70 | 38 fps | 70 fps |
+
+For generation, 2K is out of reach on every candidate (69 TFLOP per 4-frame chunk, 1-5 fps). The
+display therefore stays at 512×288-640×360 and is upscaled.
+
+## 7. Coupling the display to the assistant
 
 Three couplings, and one refusal:
 
@@ -171,17 +198,17 @@ Three couplings, and one refusal:
 The refusal: the generated picture is never an input to the assistant. It is an output. That single
 rule is what makes a system with a hallucinating renderer safe to put next to a braking function.
 
-## 7. What we did not get (our result)
+## 8. What we did not get (our result)
 
 - **No gain in position accuracy.** Stated in §4.2. The lever is heading quality, not the filter.
-- **No closed-loop validation of filter + controller together.** The two are validated separately
-  (`tools/sim.mjs` scenes 1 and 2); the combined loop is experiment E5.
+- **No closed loop that beats the calibrated case.** E5 converges with a calibrated heading source and
+  stalls at 1.95 m with the raw one; the fix is a sensor, not a gain.
 - **No public-road claim.** ISO 26262, actuator characterisation, redundancy and type approval are all
   out of reach for a retrofit; §5.4 and `docs/10` say which faults are covered and which are not.
 - **No photorealistic display at panel resolution.** The budget says a 60 W module renders a small
   generated layer; the hybrid renderer is the workaround, not a solution.
 
-## 8. Conclusion (design decision)
+## 9. Conclusion (design decision)
 
 A legacy car can carry a generated display and a driver assistant if the design separates what it can
 know from what it can do. The display is a cost problem solved by baking and generating less. The

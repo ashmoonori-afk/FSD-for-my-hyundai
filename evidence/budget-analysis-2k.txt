@@ -1,0 +1,31 @@
+budget: analysis-2k
+  generated layer 2560x1440 @ 30 fps, chunk 1 frames, NFE 1, model 86.6M / d768 / L12
+  cameras 2: rear 1280x720@30, front 1920x1080@30
+
+derivation (all of it arithmetic on this config; nothing borrowed)
+  tokens/chunk T = 14400 (patch 16)
+  generator  linear 2·P·T·NFE  = 2.494 TFLOP
+             attention 4·L·d·T² = 7.644 TFLOP
+  encoder    2·P·T (all cams) = 0.04 TFLOP
+  decoder    2·P·latent cells = 0.562 TFLOP
+  total                        = 10.74 TFLOP per chunk
+  weights 219.8 MB + activations 44.2 MB per chunk
+  MFU 0.15 assumed (band 0.075-0.3), bandwidth utilisation 0.6
+  peak convention sparse-int8 for every candidate
+  contract chunk age (per-frame conditioning): 0 ms
+
+hardware     chunk   kfps  pipeline  bw GB/s  mem GB   theta      verdict
+-----------  ------  ----  --------  -------  -------  ---------  ----------------
+orin-nx-16   676 ms  2     787 ms    0.4/102  0.7/16   0.81/0.35  FAIL fps,latency
+agx-orin-64  246 ms  4     332 ms    1.1/205  0.7/64   0.38/0.35  FAIL fps,latency
+thor-t5000*  131 ms  8     210 ms    2.0/273  0.7/128  0.18/0.35  FAIL fps,thermal
+
+sensitivity (MFU halved / doubled) — a verdict that flips inside this band is not a verdict
+  orin-nx-16: 1352 ms / 338 ms per chunk  →  1-3 fps
+  agx-orin-64: 492 ms / 123 ms per chunk  →  2-8 fps
+  thor-t5000: 262 ms / 65 ms per chunk  →  4-15 fps
+
+power: worst case 142 W at the load, 161.4 W on the 12 V rail; 4.2 h parked on an 840 Wh battery; 1478.4 h on standby
+* derived peak: the vendor publishes no INT8 figure for this part; the derivation is in the config note.
+verdict: 3 of 3 candidates fail; see the failing column per row
+EXIT=0

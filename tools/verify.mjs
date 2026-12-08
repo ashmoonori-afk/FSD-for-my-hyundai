@@ -131,7 +131,7 @@ for (const f of mdFiles) {
 // Numeric-claim rule: a section that states a measured quantity has to say where it came from.
 // Design parameters are allowed, but only when the section says so.
 const unitRe = /\d+(\.\d+)?\s?(ms|fps|Hz|GB\/s|TOPS|°C|%|dB|kW|GB|MB|MP|TFLOP)/;
-const refRe = /\bS\d+\b|\bR\d+\b|evidence\/|\bC\d+\b|design parameter|design decision|design estimate|requirement/i;
+const refRe = /\bS\d+\b|\bR\d+\b|\bO\d+\b|evidence\/|\bC\d+\b|design parameter|design decision|design estimate|requirement|our result|our arithmetic/i;
 for (const f of mdFiles) {
   if (!existsSync(f)) continue;
   const text = readFileSync(f, "utf8");

@@ -32,7 +32,7 @@ class BudgetError extends Error {
   }
 }
 
-const PATCH = 16;          // latent patch size: a 16 px cell is one token
+const PATCH_DEFAULT = 16;  // latent patch size: a 16 px cell is one token
 const BW_UTIL = 0.6;       // fraction of peak bandwidth a real kernel reaches
 const PEAK_CONVENTION = "sparse-int8";
 
@@ -147,7 +147,8 @@ export function workOf(cfg) {
   const frames = render.chunk_frames;
 
   // display generator: a transformer over latent tokens
-  const tokens = Math.ceil(display.w / PATCH) * Math.ceil(display.h / PATCH) * frames;
+  const patch = render.patch ?? PATCH_DEFAULT;
+  const tokens = Math.ceil(display.w / patch) * Math.ceil(display.h / patch) * frames;
   const linear = 2 * render.params_m * 1e6 * tokens * render.nfe;
   const attn = 4 * render.layers * render.dim * tokens * tokens;
   const genFlops = linear + attn;
@@ -245,7 +246,7 @@ export function evaluate(cfg) {
 
   return {
     assumptions: {
-      patch: PATCH,
+      patch: cfg.render.patch ?? PATCH_DEFAULT,
       tokens: work.tokens,
       linearTflop: round(work.linearFlops / 1e12, 3),
       attentionTflop: round(work.attnFlops / 1e12, 3),
@@ -279,7 +280,7 @@ function render(cfg, res) {
   L.push(`  cameras ${cfg.cameras.length}: ${cfg.cameras.map((c) => `${c.id ?? "cam"} ${c.w}x${c.h}@${c.fps}`).join(", ")}`);
   L.push("");
   L.push("derivation (all of it arithmetic on this config; nothing borrowed)");
-  L.push(`  tokens/chunk T = ${a.tokens}`);
+  L.push(`  tokens/chunk T = ${a.tokens} (patch ${a.patch})`);
   L.push(`  generator  linear 2·P·T·NFE  = ${a.linearTflop} TFLOP`);
   L.push(`             attention 4·L·d·T² = ${a.attentionTflop} TFLOP`);
   L.push(`  encoder    2·P·T (all cams) = ${a.encoderTflop} TFLOP`);

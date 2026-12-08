@@ -26,6 +26,8 @@ a car that was never wired for it*. The design itself is ours: every number is a
 | [08 — fusion](docs/08-fusion.md) | the EKF, its measurement set, and what it actually buys |
 | [09 — control](docs/09-control.md) | Stanley, longitudinal PID, AEB/FCW/LDW equations, head-unit UI |
 | [10 — actuation safety](docs/10-actuation-safety.md) | the safety case for a retrofit that can steer |
+| [11 — connectivity](docs/11-connectivity.md) | on-board vs cloud control, and the 2K compute projection |
+| [12 — FSD readiness](docs/12-fsd-readiness.md) | is this a base for a real FSD? a verdict and the gap list |
 | [paper](paper/lrv.md) | the whole system as a working paper |
 | [claims](research/claims.md) | every claim with a status and a source id |
 | [sources](research/sources.md) | S1-S15 with snapshots |
@@ -56,6 +58,7 @@ node tools/test.mjs                                          # 15 assertions; a 
 node tools/budget.mjs --config configs/legacy-base.json     # base car, AGX Orin class
 node tools/budget.mjs --config configs/legacy-thor.json     # 4 cameras, Thor class
 node tools/budget.mjs --config configs/panel-native.json    # the naive 1080p design
+node tools/budget.mjs --config configs/analysis-2k-coarse.json  # 2K analysis at patch 32
 node tools/budget.mjs --config configs/bad.json             # must fail with a named error
 node tools/verify.mjs                                       # citation gate
 node tools/linkcheck.mjs .                                  # relative link gate

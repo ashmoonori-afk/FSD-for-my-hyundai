@@ -224,13 +224,75 @@ export function runAeb({ seed = 11, vEgo = 20, vLead = 12, gap = 45, leadBrakeAt
   };
 }
 
+/**
+ * E5 — the closed loop: sensors -> EKF -> Stanley -> plant. This is the experiment the paper says it
+ * does not have. The controller runs on the fused state only; if the filter is unhealthy
+ * (sigma_pos > 1.5 m) the assist drops to zero rather than steering on a guess.
+ */
+export function runClosedLoop({ seed = 5, vTarget = 10, seconds = 40, dt = 0.02, offset = 1.0, k = 0.5, gyroBias = 0.02, visionDeg = 3 } = {}) {
+  const r = rng(seed);
+  const path = roadPath();
+  let truth = { x: 0, y: offset, yaw: 0, v: vTarget };
+  let deltaApplied = 0, aPrev = 0, yawPrev = null, yawRate = 0;
+  const ekf = new EKF({
+    x0: [0, offset, 0, 0, 0, 0, 0],
+    p0: [50, 50, (30 * Math.PI) / 180, 20, 0.5, 0.2, 1].map((x) => x * x),
+    q: [0.02 ** 2, 0.02 ** 2, ((0.1 * Math.PI) / 180) ** 2, 0.1 ** 2, ((0.02 * Math.PI) / 180) ** 2, 0.0005 ** 2, 0.05 ** 2],
+  });
+  let maxAfter5 = 0, maxAll = 0, assists = 0, inhibited = 0, initialised = false;
+  const steps = Math.round(seconds / dt);
+
+  for (let k2 = 0; k2 < steps; k2++) {
+    const t = k2 * dt;
+    if (k2 % 50 === 0) {
+      const zx = truth.x + gauss(r) * 1.5, zy = truth.y + gauss(r) * 1.5;
+      if (!initialised) { ekf.x[0] = zx; ekf.x[1] = zy; initialised = true; }
+      else ekf.gps(zx, zy, 1.5);
+    }
+    ekf.wheelSpeed(truth.v + gauss(r) * 0.15, 0.15);
+    if (k2 % 2 === 0) ekf.gyro(yawRate + gyroBias + gauss(r) * ((0.5 * Math.PI) / 180), (0.5 * Math.PI) / 180);
+    if (k2 % 3 === 0) ekf.visionHeading(truth.yaw + gauss(r) * ((visionDeg * Math.PI) / 180), (visionDeg * Math.PI) / 180);
+    ekf.predict(dt, 0);
+
+    const est = { x: ekf.x[0], y: ekf.x[1], yaw: ekf.x[2], v: ekf.x[3] };
+    const healthy = ekf.positionSigma() < 1.5;
+    const lat = healthy
+      ? stanley(est, path, { ...P, stanleyK: k })
+      : { delta: 0, crossTrack: stanley(est, path, P).crossTrack };
+    if (healthy) assists += 1; else inhibited += 1;
+
+    const trueCross = stanley(truth, path, P).crossTrack;
+    if (t > 5) maxAfter5 = Math.max(maxAfter5, Math.abs(trueCross));
+    maxAll = Math.max(maxAll, Math.abs(trueCross));
+
+    deltaApplied += ((lat.delta - deltaApplied) * dt) / 0.15;
+    const prevYaw = truth.yaw;
+    truth = bicycleStep(truth, deltaApplied, 0, dt, P);
+    yawRate = wrapAngle(truth.yaw - prevYaw) / dt;
+    void aPrev; void yawPrev;
+    if (!Number.isFinite(truth.x)) break;
+  }
+  return {
+    scenario: "closed-loop",
+    speed: vTarget,
+    maxCrossTrackM: round(maxAll, 3),
+    maxCrossTrackAfter5sM: round(maxAfter5, 3),
+    finalCrossTrackM: round(stanley(truth, path, P).crossTrack, 3),
+    assistedRatio: round(assists / steps, 3),
+    inhibitedRatio: round(inhibited / steps, 3),
+    finalSigma: round(ekf.positionSigma(), 3),
+  };
+}
+
 function main() {
   const clean = runEstimator({ outliersAt: [] });
   const dirty = runEstimator({ outliersAt: [10, 20, 30] });
   const calibrated = runEstimator({ outliersAt: [], gyroBias: 0.005, visionDeg: 1.5 });
   const trk = runTracking();
   const aebRun = runAeb();
-  if (process.argv.includes("--json")) { console.log(JSON.stringify({ clean, dirty, trk, aeb: aebRun }, null, 2)); return; }
+  const loop = runClosedLoop();
+  const loopCal = runClosedLoop({ gyroBias: 0.005, visionDeg: 1.5, seed: 6 });
+  if (process.argv.includes("--json")) { console.log(JSON.stringify({ clean, dirty, calibrated, trk, aeb: aebRun, loop, loopCal }, null, 2)); return; }
 
   console.log("scene 1 — estimator: truth on the road, noisy sensors");
   console.log(`  clean run: GNSS-only RMSE ${clean.gnssRmse} m -> fused ${clean.fusedRmse} m (${clean.improvement}x)`);
@@ -244,6 +306,11 @@ function main() {
   console.log("");
   console.log("scene 3 — AEB: 20 m/s toward a lead at 12 m/s, 45 m gap, lead brakes at 3 m/s² after 2 s");
   console.log(`  brake request at ${aebRun.brakeAtS ?? "never"} s, minimum gap ${aebRun.minGapM} m, collisions ${aebRun.collisions}`);
+  console.log("");
+  console.log("scene 4 — E5 closed loop: EKF -> Stanley, 10 m/s");
+  console.log(`  max cross-track after 5 s ${loop.maxCrossTrackAfter5sM} m, final ${loop.finalCrossTrackM} m`);
+  console.log(`  assist active ${(loop.assistedRatio * 100).toFixed(1)} % of steps, inhibited ${(loop.inhibitedRatio * 100).toFixed(1)} %, final sigma ${loop.finalSigma} m`);
+  console.log(`  calibrated sensors (0.005 rad/s, 1.5°): max after 5 s ${loopCal.maxCrossTrackAfter5sM} m, final ${loopCal.finalCrossTrackM} m`);
 }
 
 if (process.argv[1]?.endsWith("sim.mjs")) main();
