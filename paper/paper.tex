@@ -33,14 +33,14 @@
   table/col sep=comma}
 
 \title{A Compute-and-Sensor Retrofit for a Legacy Car:\\Generated Display, Fused Localisation and a Guarded Driver Assistant in Simulation}
-\author{legacy-reality-view project\\\small\url{https://github.com/ashmoonori-afk/legacy-reality-view}}
-\date{Version 1.0, 8 December 2026}
+\author{legacy-reality-view project\\\small\url{https://github.com/ashmoonori-afk/FSD-for-my-hyundai}}
+\date{Version 1.1, 8 December 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-We study what it takes to add a generated overhead display and, above it, a driver assistant to a car that was never wired for either. The contribution is a design and a set of small, deterministic, reproducible models; nothing has been run on hardware or in a vehicle. A first-principles cost model shows that the generative display is a pixel and token budget problem: a 48M-parameter conditional generator at $512\times288$ costs \val{bud.legacy-base.tflop}~TFLOP per 8-frame chunk and sustains \val{bud.legacy-base.agx-orin-64.fps}~fps on an AGX Orin module with encoder and decoder included, while the same model at panel resolution needs \val{bud.panel-native.tflop}~TFLOP and fails on every candidate, including a desktop card. A seven-state extended Kalman filter fusing 1~Hz GNSS, wheel speed, a gyro and a lane-derived heading reduces position RMSE from \val{est.clean.gnss}~m to \val{est.clean.fused}~m in one seeded run and refuses each of three injected \val{est.jumpm}~m GNSS jumps. Closing the loop exposes the real limit: the controller acts only while the filter's position sigma is under 1.5~m, and that health guard, not heading quality, decides the outcome. In a seeded heading sweep a better heading source makes the loop worse (a 0.5$^\circ$ source ends \val{loop.s4h05.absfinal}~m off the path, 3$^\circ$ ends \val{loop.s4h30.absfinal}~m off), and a dual-channel monitor raises its alarm at \val{dual.alarm}~s, \val{dual.lead}~s \emph{before} the injected GNSS cut, because both channels' heading estimates diverge. A controller whose authority is scheduled on its estimator's covariance is the one component that held: \val{e6.dusk.sch.rms}~m RMS cross-track under heavy lane noise against \val{e6.dusk.fix.rms}~m for a fixed gain. We report these negative results as results, state precisely what is simulated, measured or not implemented, and argue that actuation is the line a retrofit should not cross without a hardware safety gate, which this work proposes but does not build.
+We study what it takes to add a generated overhead display and, above it, a driver assistant to a car that was never wired for either. The contribution is a design and a set of small, deterministic, reproducible models; nothing has been run on hardware or in a vehicle. A first-principles cost model shows that the generative display is a pixel and token budget problem: a 48M-parameter conditional generator at $512\times288$ costs \val{bud.legacy-base.tflop}~TFLOP per 8-frame chunk and sustains \val{bud.legacy-base.agx-orin-64.fps}~fps on an AGX Orin module with encoder and decoder included, while the same model at panel resolution needs \val{bud.panel-native.tflop}~TFLOP and fails on every candidate, including a desktop card. A seven-state extended Kalman filter fusing 1~Hz GNSS, wheel speed, a gyro and a lane-derived heading reduces position RMSE from \val{est.clean.gnss}~m to \val{est.clean.fused}~m in one seeded run and refuses each of three injected \val{est.jumpm}~m GNSS jumps. Closing the loop exposes how much the filter's process model matters. With the yaw-rate process noise set about 30 times below how fast the simulated car's yaw rate actually changes, the filter booked steering as gyro bias, its heading drifted by tens of degrees, a better heading source made the loop worse and a dual-channel monitor alarmed \emph{before} the injected GNSS cut. With that noise matched to the plant, every heading source in a seeded sweep from 3$^\circ$ to 0.2$^\circ$ ends between \val{loop.s4h02.absfinal} and \val{loop.s4h15.absfinal}~m off the path, and the monitor alarms \val{dual.lead}~s \emph{after} the cut and keeps the channel whose GNSS survives. A controller whose authority is scheduled on its estimator's covariance also held: \val{e6.dusk.sch.rms}~m RMS cross-track under heavy lane noise against \val{e6.dusk.fix.rms}~m for a fixed gain. We report the defect and its correction, state precisely what is simulated, measured or not implemented, and argue that actuation is the line a retrofit should not cross without a hardware safety gate, which this work proposes but does not build.
 \end{abstract}
 
 \section{Introduction}
@@ -50,7 +50,7 @@ We separate two tiers (Figure~\ref{fig:arch}). Tier T0 is a display-only retrofi
 \begin{enumerate}
 \item \textbf{The display is a cost problem, not a model problem.} Cost scales with output pixels and with the square of the latent token count; baking the static world and generating a small dynamic layer is what fits a 60~W module (Section~\ref{sec:budget}).
 \item \textbf{The assistant needs a filter for rate, outlier rejection and covariance}, and in simulation the filter also improves accuracy over raw GNSS (Section~\ref{sec:est}).
-\item \textbf{A guarded closed loop is limited by its guard.} With a correct filter, when the controller is allowed to act matters more than how good the heading is, and a disagreement monitor can alarm for the wrong reason (Section~\ref{sec:results}).
+\item \textbf{A guarded closed loop is only as good as the filter's process model.} A yaw-rate process noise 30 times too small made a better heading source look worse and made a disagreement monitor alarm before its fault; matched to the plant, the loop converges for every heading source and the monitor alarms after the fault (Section~\ref{sec:results}).
 \item \textbf{Actuation is the line a retrofit cannot cross by software.} The safety gate, driver override and supervisor are proposed and not implemented (Section~\ref{sec:limits}).
 \end{enumerate}
 
@@ -147,7 +147,7 @@ F = I_7 + \begin{bmatrix}
 \multicolumn{7}{c}{\mathbf{0}_{3\times7}}
 \end{bmatrix},
 \end{equation}
-with $P^- = FPF^\top + Q$ and $Q=\operatorname{diag}(0.02^2,\,0.02^2,\,(0.1^\circ)^2,\,0.1^2,\,(0.02^\circ)^2,\,0.0005^2,\,0.05^2)$ applied per step.
+with $P^- = FPF^\top + Q$ and $Q=\operatorname{diag}(0.02^2,\,0.02^2,\,(0.1^\circ)^2,\,0.1^2,\,0.02^2,\,0.0005^2,\,0.05^2)$ applied per step. The yaw-rate term, $(0.02~\mathrm{rad/s})^2$, is about the 99th percentile of the plant's per-step yaw-rate change in the closed-loop scenes (root mean square 5~mrad/s); a sigma at the root mean square still lets the larger steering steps be booked as gyro bias; an earlier $(0.02^\circ/\mathrm{s})^2$ was about 30 times too small (Section~\ref{sec:results}).
 
 \subsection{Measurements}
 Each sensor is a linear or linearised update $z=h(\mathbf{x})+\nu$:
@@ -163,9 +163,9 @@ The gyro reads physical rate plus bias. An earlier revision modelled it as rate 
 \subsection{Gated Joseph-form update}
 For innovation $\boldsymbol{\nu}=z-h(\mathbf{x}^-)$ and $S=HP^-H^\top+R$, the update is accepted only if
 \begin{equation}
-d^2=\boldsymbol{\nu}^\top S^{-1}\boldsymbol{\nu}\ \le\ 3\,\chi^2_{m,0.95},
+d^2=\boldsymbol{\nu}^\top S^{-1}\boldsymbol{\nu}\ \le\ 3\,\chi^2_{m,95\%},
 \end{equation}
-where $m$ is the measurement dimension. The factor 3 widens the textbook gate because the kinematic model's own error produces healthy innovations beyond it. A rejected update inflates the diagonal of $P$ by 2\,\% so that a period of model error cannot lock the filter out of its own corrections. An accepted update applies
+where $m$ is the measurement dimension and $\chi^2_{m,95\%}$ the 95\,\% quantile. The factor 3 widens the textbook gate because the kinematic model's own error produces healthy innovations beyond it. A rejected update inflates the diagonal of $P$ by 2\,\% so that a period of model error cannot lock the filter out of its own corrections. An accepted update applies
 \begin{equation}
 K=P^-H^\top S^{-1},\qquad \mathbf{x}=\mathbf{x}^-+K\boldsymbol{\nu},\qquad P=(I-KH)P^-(I-KH)^\top + KRK^\top,
 \end{equation}
@@ -243,7 +243,7 @@ AEB: ego speed when the \val{aeb.elapsed} s horizon ends & \val{aeb.egofinal} m/
 closed loop raw (seed 5): max after 5 s, final, inhibited & \val{loop.raw5.maxafter5} m, \val{loop.raw5.absfinal} m, \val{loop.raw5.inhibpct}\,\% & \ref{fig:loop}\\
 closed loop calibrated (seed 6): final, inhibited & \val{loop.cal6.absfinal} m, \val{loop.cal6.inhibpct}\,\% & \ref{fig:loop}\\
 closed loop calibrated (seed 4): final, inhibited & \val{loop.s4h15.absfinal} m, \val{loop.s4h15.inhibpct}\,\% & \ref{fig:sweep}\\
-monitor alarm / GNSS cut / lead & \val{dual.alarm} s / \val{dual.cut} s / \val{dual.lead} s early & \ref{fig:dual}\\
+monitor alarm / GNSS cut / lead & \val{dual.alarm} s / \val{dual.cut} s / \val{dual.lead} s after the cut & \ref{fig:dual}\\
 lane heading, raw frame / filtered & \val{lane.raw}$^\circ$ / \val{lane.filt}$^\circ$ & \\
 E6 dusk regime, fixed / scheduled RMS & \val{e6.dusk.fix.rms} m / \val{e6.dusk.sch.rms} m & \ref{fig:e6}\\
 display, base config on AGX Orin: fps, pipeline & \val{bud.legacy-base.agx-orin-64.fps}, \val{bud.legacy-base.agx-orin-64.pipe} ms & \ref{fig:budget}\\
@@ -279,8 +279,8 @@ Figure~\ref{fig:est} shows the position error of raw GNSS and of the fused estim
 \subsection{Tracking and braking in isolation}
 On the true pose, Stanley converges from a \val{trk.offset}~m offset to \val{trk.maxafter5cm}~cm of cross-track within 5~s, with the steering on its limit for \val{trk.satpct}\,\% of steps. The AEB scene requests braking at \val{aeb.brakeat}~s and has \val{aeb.collisions} contacts over the run, with a minimum gap of \val{aeb.mingap}~m; the run ends on its \val{aeb.elapsed}~s horizon (\val{aeb.reason}) with the ego still moving at \val{aeb.egofinal}~m/s, so it does not demonstrate a complete stop.
 
-\subsection{Closing the loop: the guard decides}
-Figure~\ref{fig:loop} closes the loop on the fused state. With the raw sensor set (seed 5) the car stays within \val{loop.raw5.maxafter5}~m after 5~s and ends \val{loop.raw5.absfinal}~m from the path, with assist inhibited on \val{loop.raw5.inhibpct}\,\% of steps. With the calibrated set (seed 6) the guard inhibits assist on \val{loop.cal6.inhibpct}\,\% of steps, the car coasts straight through the bend and ends \val{loop.cal6.absfinal}~m off. The sensors are better and the outcome is worse.
+\subsection{Closing the loop}
+Figure~\ref{fig:loop} closes the loop on the fused state. With the raw sensor set (seed 5) the car stays within \val{loop.raw5.maxafter5}~m after 5~s and ends \val{loop.raw5.absfinal}~m from the path, with assist inhibited on \val{loop.raw5.inhibpct}\,\% of steps. With the calibrated set (seed 6) assist is inhibited on \val{loop.cal6.inhibpct}\,\% of steps and the car ends \val{loop.cal6.absfinal}~m off. In both runs the inhibited steps are the first 3~s, while the position sigma falls from its 50~m prior below the 1.5~m guard. Before the yaw-rate correction (superseded) the calibrated run was inhibited on 82.5\,\% of steps and left the road 52~m off.
 
 \begin{figure}[t]
 \centering
@@ -293,8 +293,8 @@ Figure~\ref{fig:loop} closes the loop on the fused state. With the raw sensor se
 \end{axis}
 \end{tikzpicture}\hfill
 \begin{tikzpicture}
-\begin{axis}[width=0.54\linewidth, height=5.4cm, xlabel={time (s)}, ylabel={true cross-track (m)}, xmin=0, xmax=40, ymin=-5, ymax=60, title={cross-track and guard state}, legend pos=north west]
-\addplot[const plot, draw=none, fill=cB!12] table[x=t, y expr={(1-\thisrow{cal6_ok})*60}] {data/loops.csv} \closedcycle;
+\begin{axis}[width=0.54\linewidth, height=5.4cm, xlabel={time (s)}, ylabel={true cross-track (m)}, xmin=0, xmax=40, ymin=-2, ymax=2, title={cross-track and guard state}, legend pos=south east]
+\addplot[const plot, draw=none, fill=cB!12] table[x=t, y expr={(1-\thisrow{cal6_ok})*2}] {data/loops.csv} \closedcycle;
 \addplot[thick, cA] table[x=t, y=raw5_e] {data/loops.csv};
 \addplot[thick, cB] table[x=t, y=cal6_e] {data/loops.csv};
 \legend{assist inhibited (calibrated), raw (seed 5), calibrated (seed 6)}
@@ -304,12 +304,14 @@ Figure~\ref{fig:loop} closes the loop on the fused state. With the raw sensor se
 \label{fig:loop}
 \end{figure}
 
-The seed-4 sweep in Figure~\ref{fig:sweep} isolates the heading source. A 3$^\circ$ source ends \val{loop.s4h30.absfinal}~m off with \val{loop.s4h30.inhibpct}\,\% of steps inhibited; 1.5$^\circ$ ends \val{loop.s4h15.absfinal}~m off (\val{loop.s4h15.inhibpct}\,\%); 0.5$^\circ$ ends \val{loop.s4h05.absfinal}~m off (\val{loop.s4h05.inhibpct}\,\%); and 0.2$^\circ$ ends \val{loop.s4h02.absfinal}~m off (\val{loop.s4h02.inhibpct}\,\%). The final error tracks the fraction of time the guard holds the assist off, not the heading quality. The 1.5~m threshold sits at the filter's typical position sigma at 1~Hz GNSS (final sigmas between \val{loop.s4h30.finalsigma} and \val{loop.s4h05.finalsigma}~m in the sweep), so small differences in the covariance switch the controller on or off. Why the better heading sources yield more inhibited steps is not established by these runs; what is established is that the guard, its threshold and the absence of a fallback behaviour determine the outcome. Those are design decisions, not tuning.
+The seed-4 sweep in Figure~\ref{fig:sweep} isolates the heading source. A 3$^\circ$ source ends \val{loop.s4h30.absfinal}~m off with \val{loop.s4h30.inhibpct}\,\% of steps inhibited; 1.5$^\circ$ ends \val{loop.s4h15.absfinal}~m off (\val{loop.s4h15.inhibpct}\,\%); 0.5$^\circ$ ends \val{loop.s4h05.absfinal}~m off (\val{loop.s4h05.inhibpct}\,\%); and 0.2$^\circ$ ends \val{loop.s4h02.absfinal}~m off (\val{loop.s4h02.inhibpct}\,\%). All four runs are inhibited only during the start-up seconds and end within a few centimetres of each other, so in this scene the heading source no longer decides the outcome. The final position sigmas (\val{loop.s4h02.finalsigma} to \val{loop.s4h30.finalsigma}~m) sit about a factor of two below the 1.5~m guard.
+
+An earlier version of this paragraph (superseded) reported the opposite: 1.5$^\circ$, 0.5$^\circ$ and 0.2$^\circ$ ended 9.8, 25.7 and 16.7~m off with 35--79\,\% of steps inhibited. The cause was the filter, not the guard. The yaw-rate process noise was $(0.02^\circ/\mathrm{s})^2$ per step, while in those runs the plant's yaw rate changed by 9--12~mrad/s per step (root mean square; 99th percentile 30--44~mrad/s) as the controller steered. The filter could not follow those changes in $r$, booked them as gyro bias $b_g$, and integrated the wrong rate into the heading; once the heading was off, the $\chi^2$ gate rejected the vision heading that would have corrected it (up to 52 consecutive rejections, about 3~s, in scene 5), and the position sigma grew past the guard.
 
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}
-\begin{axis}[width=0.42\linewidth, height=5cm, xlabel={heading source $\sigma_\psi$ ($^\circ$)}, ylabel={final $|$cross-track$|$ (m)}, xmode=log, log basis x=10, xtick={0.2,0.5,1.5,3}, xticklabels={0.2,0.5,1.5,3}, ymin=0, ymax=30, axis y line*=left, title={seed-4 heading sweep}]
+\begin{axis}[width=0.42\linewidth, height=5cm, xlabel={heading source $\sigma_\psi$ ($^\circ$)}, ylabel={final $|$cross-track$|$ (m)}, xmode=log, log basis x=10, xtick={0.2,0.5,1.5,3}, xticklabels={0.2,0.5,1.5,3}, ymin=0, ymax=1, axis y line*=left, title={seed-4 heading sweep}]
 \addplot[thick, mark=*, cB] table[x=deg, y=absfinal] {data/sweep.csv}; \label{pl:abs}
 \end{axis}
 \begin{axis}[width=0.42\linewidth, height=5cm, xmode=log, xtick=\empty, ymin=0, ymax=100, axis y line*=right, axis x line=none, ylabel={assist inhibited (\%)}, grid=none]
@@ -319,7 +321,7 @@ The seed-4 sweep in Figure~\ref{fig:sweep} isolates the heading source. A 3$^\ci
 \end{axis}
 \end{tikzpicture}\hfill
 \begin{tikzpicture}
-\begin{axis}[width=0.48\linewidth, height=5cm, xlabel={time (s)}, ylabel={true cross-track (m)}, xmin=0, xmax=40, ymin=-5, ymax=32, title={the four sweep runs}, legend pos=north west, legend columns=2]
+\begin{axis}[width=0.48\linewidth, height=5cm, xlabel={time (s)}, ylabel={true cross-track (m)}, xmin=0, xmax=40, ymin=-2, ymax=1, title={the four sweep runs}, legend pos=north west, legend columns=2]
 \addplot[thick, cA] table[x=t, y=s4h30_e] {data/loops.csv};
 \addplot[thick, cC] table[x=t, y=s4h15_e] {data/loops.csv};
 \addplot[thick, cB] table[x=t, y=s4h05_e] {data/loops.csv};
@@ -327,32 +329,32 @@ The seed-4 sweep in Figure~\ref{fig:sweep} isolates the heading source. A 3$^\ci
 \legend{3$^\circ$, 1.5$^\circ$, 0.5$^\circ$, 0.2$^\circ$}
 \end{axis}
 \end{tikzpicture}
-\caption{Scene 4b, the heading sweep (seed 4; gyro bias 0.02, 0.005, 0.002 and 0.001 rad/s respectively). Left: final error follows the inhibited fraction. Right: cross-track over time.}
+\caption{Scene 4b, the heading sweep (seed 4; gyro bias 0.02, 0.005, 0.002 and 0.001 rad/s respectively). Left: final error and inhibited fraction per heading source. Right: cross-track over time.}
 \label{fig:sweep}
 \end{figure}
 
-\subsection{The monitor alarms before the fault}
-Figure~\ref{fig:dual} shows the dual-channel monitor. The first bad tick is at \val{dual.firstbad}~s, where the channels differ by \val{dual.firstbaddpos}~m and \val{dual.firstbaddyaw}$^\circ$; the alarm follows at \val{dual.alarm}~s, \val{dual.lead}~s before GNSS A is cut at \val{dual.cut}~s, and the monitor keeps channel A. The right panel explains why: before the cut, channel A's heading error reaches \val{dual.maxyawA}$^\circ$ and channel B's \val{dual.maxyawB}$^\circ$. The monitor correctly detects a disagreement, but the disagreement is a heading divergence inside the filters, not the injected GNSS fault, and the channel it keeps is the one whose heading is further off at that moment. Both final position errors are small (A \val{dual.errA}~m, B \val{dual.errB}~m) because the assist is inhibited after the alarm. We record this as a false alarm and as evidence that the heading estimate of the corrected filter needs work; we did not tune the monitor to hide it.
+\subsection{The monitor alarms after the fault}
+Figure~\ref{fig:dual} shows the dual-channel monitor. Before the cut no tick crosses the position or heading gate: over the monitored window the channels never differ by more than \val{dual.maxsep}~m, and before the cut channel A's heading error stays under \val{dual.maxyawA}$^\circ$ and channel B's under \val{dual.maxyawB}$^\circ$. GNSS A is cut at \val{dual.cut}~s; the staleness check marks ticks bad once A's last fix is more than 2.5~s old, and the third consecutive bad tick raises the alarm at \val{dual.alarm}~s, \val{dual.lead}~s after the cut. The monitor keeps channel \val{dual.kept}, whose receiver is still alive; the final position errors are A \val{dual.errA}~m and B \val{dual.errB}~m. An earlier version of this section (superseded) reported an alarm 5.5~s before the cut that kept channel A, on headings that had drifted by up to 40$^\circ$; that was the yaw-rate process-noise defect described with the heading sweep, not a monitor fault.
 
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}
-\begin{axis}[width=0.5\linewidth, height=5.2cm, xlabel={time (s)}, ylabel={channel disagreement}, xmin=8, xmax=30, ymin=0, ymax=45, title={monitor ticks}, legend pos=north east, legend columns=2]
+\begin{axis}[width=0.5\linewidth, height=5.2cm, xlabel={time (s)}, ylabel={channel disagreement}, xmin=8, xmax=30, ymin=0, ymax=12, title={monitor ticks}, legend pos=north west, legend columns=2]
 \addplot[thick, mark=*, mark size=1pt, cA] table[x=t, y=dpos] {data/dual-monitor.csv};
 \addplot[thick, mark=square*, mark size=1pt, cD] table[x=t, y=dyawdeg] {data/dual-monitor.csv};
 \addplot[dashed, cA, domain=8:30] {3};
 \addplot[dashed, cD, domain=8:30] {4.58};
-\draw[cB, very thick] (axis cs:\val{dual.cut},0) -- (axis cs:\val{dual.cut},45) node[pos=0.55, right, font=\scriptsize]{GNSS A cut};
-\draw[orange, very thick] (axis cs:\val{dual.alarm},0) -- (axis cs:\val{dual.alarm},45) node[pos=0.97, right, font=\scriptsize, fill=white, inner sep=1pt]{alarm};
+\draw[cB, very thick] (axis cs:\val{dual.cut},0) -- (axis cs:\val{dual.cut},12) node[pos=0.7, left, font=\scriptsize]{GNSS A cut};
+\draw[orange, very thick] (axis cs:\val{dual.alarm},0) -- (axis cs:\val{dual.alarm},12) node[pos=0.55, right, font=\scriptsize, fill=white, inner sep=1pt]{alarm};
 \legend{$|\Delta p|$ (m), $|\Delta\psi|$ ($^\circ$), 3 m gate, 4.6$^\circ$ gate}
 \end{axis}
 \end{tikzpicture}\hfill
 \begin{tikzpicture}
-\begin{axis}[width=0.5\linewidth, height=5.2cm, xlabel={time (s)}, ylabel={heading error ($^\circ$)}, xmin=0, xmax=30, ymin=-50, ymax=50, title={per-channel heading error vs truth}, legend pos=south east]
+\begin{axis}[width=0.5\linewidth, height=5.2cm, xlabel={time (s)}, ylabel={heading error ($^\circ$)}, xmin=0, xmax=30, ymin=-10, ymax=10, title={per-channel heading error vs truth}, legend pos=south east]
 \addplot[thick, cA] table[x=t, y=yawA] {data/dual-err.csv};
 \addplot[thick, cC] table[x=t, y=yawB] {data/dual-err.csv};
-\draw[cB, very thick] (axis cs:\val{dual.cut},-50) -- (axis cs:\val{dual.cut},50);
-\draw[orange, very thick] (axis cs:\val{dual.alarm},-50) -- (axis cs:\val{dual.alarm},50);
+\draw[cB, very thick] (axis cs:\val{dual.cut},-10) -- (axis cs:\val{dual.cut},10);
+\draw[orange, very thick] (axis cs:\val{dual.alarm},-10) -- (axis cs:\val{dual.alarm},10);
 \legend{channel A, channel B}
 \end{axis}
 \end{tikzpicture}
@@ -361,12 +363,12 @@ Figure~\ref{fig:dual} shows the dual-channel monitor. The first bad tick is at \
 \end{figure}
 
 \subsection{Authority scheduled on the estimate}
-The temporal lane filter cuts the per-frame heading error from \val{lane.raw}$^\circ$ to \val{lane.filt}$^\circ$ (\val{lane.gain}$\times$) and rejects \val{lane.rejpct}\,\% of frames as bad fits. Closing the loop on it (Figure~\ref{fig:e6}), a fixed-gain pursuit reaches \val{e6.day.fix.rms}~m RMS in daylight noise with the steering saturated \val{e6.day.fix.sat}\,\% of the time; the covariance-scheduled controller reaches \val{e6.day.sch.rms}~m with \val{e6.day.sch.sat}\,\% saturation. Under the degraded regime the scheduled controller does better still, \val{e6.dusk.sch.rms}~m against \val{e6.dusk.fix.rms}~m, because it trades response for stability. Its chatter is higher in daylight (\val{e6.day.sch.chatter}$^\circ$ against \val{e6.day.fix.chatter}$^\circ$ per step). This is the one component whose closed loop held in every regime we ran.
+The temporal lane filter cuts the per-frame heading error from \val{lane.raw}$^\circ$ to \val{lane.filt}$^\circ$ (\val{lane.gain}$\times$) and rejects \val{lane.rejpct}\,\% of frames as bad fits. Closing the loop on it (Figure~\ref{fig:e6}), a fixed-gain pursuit reaches \val{e6.day.fix.rms}~m RMS in daylight noise with the steering saturated \val{e6.day.fix.sat}\,\% of the time; the covariance-scheduled controller reaches \val{e6.day.sch.rms}~m with \val{e6.day.sch.sat}\,\% saturation. Under the degraded regime the scheduled controller does better still, \val{e6.dusk.sch.rms}~m against \val{e6.dusk.fix.rms}~m, because it trades response for stability. Its chatter is higher in daylight (\val{e6.day.sch.chatter}$^\circ$ against \val{e6.day.fix.chatter}$^\circ$ per step). Its closed loop held in every regime we ran.
 
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}
-\begin{axis}[ybar, width=0.62\linewidth, height=4.8cm, bar width=14pt, ylabel={cross-track RMS after 15 s (m)}, symbolic x coords={daylight, degraded}, xtick=data, xticklabels={{daylight (0.04 m, 3$^\circ$)}, {degraded (0.25 m, 8$^\circ$)}}, ymin=0, ymax=8, enlarge x limits=0.45, area legend, legend style={at={(0.5,1.03)}, anchor=south, legend columns=2}, nodes near coords, nodes near coords style={font=\scriptsize}]
+\begin{axis}[ybar, width=0.62\linewidth, height=4.8cm, bar width=14pt, ylabel={cross-track RMS after 15 s (m)}, symbolic x coords={daylight, degraded}, xtick=data, xticklabels={{daylight (0.04 m, 3$^\circ$)}, {degraded (0.25 m, 8$^\circ$)}}, ymin=0, ymax=8, enlarge x limits=0.45, area legend, legend style={at={(0.5,1.04)}, anchor=south, legend columns=2}, nodes near coords, nodes near coords style={font=\scriptsize}]
 \addplot[fill=cG!50] coordinates {(daylight,\val{e6.day.fix.rms}) (degraded,\val{e6.dusk.fix.rms})};
 \addplot[fill=cA!70] coordinates {(daylight,\val{e6.day.sch.rms}) (degraded,\val{e6.dusk.sch.rms})};
 \legend{fixed gain, scheduled authority}
@@ -448,23 +450,23 @@ To anchor the noise regimes in a real Korean road scene, we measured frames of a
 
 \paragraph{Not implemented.} There is no safety-gate firmware, no driver-override input, no supervisory state machine, no connected sensor, no actuator interface, no trained model, no renderer and no rendered demo. The requirement for driver override is itself undecided in the design documents (an assist fade over 0.3~s in one, zero torque within 20~ms in another). The lidar landmark update exists in the filter but no scene exercises it. The longitudinal controller is exercised only lightly, because the tracking scene starts at the target speed.
 
-\paragraph{Single seeds.} Each scene is one seeded run. The calibrated closed loop ends \val{loop.s4h15.absfinal}~m off with seed 4 and \val{loop.cal6.absfinal}~m off with seed 6: the outcome depends on the seed, and a single run neither supports nor refutes a rate. A seed sweep with confidence intervals is the obvious next experiment and is not reported here.
+\paragraph{Single seeds.} Each scene is one seeded run. The calibrated closed loop ends \val{loop.s4h15.absfinal}~m off with seed 4 and \val{loop.cal6.absfinal}~m off with seed 6. Two seeds that agree do not establish a rate, and a single run neither supports nor refutes one. A seed sweep with confidence intervals is the obvious next experiment and is not reported here.
 
-\paragraph{Model fidelity.} The plant has no tyre model beyond a lateral-acceleration clamp, no load transfer and no actuator dynamics beyond a 0.15~s lag. The process noise is applied per step, not scaled with $\Delta t$. The gate is three times the textbook $\chi^2$ threshold. The position NEES of \val{est.clean.nees} against an expected 2 shows a conservative covariance, which directly affects a guard that reads that covariance. In the dual-channel scene both channels' headings diverge by tens of degrees before the GNSS cut, a filter defect we report rather than hide.
+\paragraph{Model fidelity.} The plant has no tyre model beyond a lateral-acceleration clamp, no load transfer and no actuator dynamics beyond a 0.15~s lag. The process noise is applied per step, not scaled with $\Delta t$. The gate is three times the textbook $\chi^2$ threshold. The position NEES of \val{est.clean.nees} against an expected 2 shows a conservative covariance, which directly affects a guard that reads that covariance. The yaw-rate process noise is derived from the measured yaw-rate change of these scenes; a plant that steers faster needs it re-derived. An earlier value 30 times too small made both dual-channel headings diverge by tens of degrees before the GNSS cut; we report that defect and its correction rather than hide it.
 
 \paragraph{No driver.} When the guard drops the assist, the simulated car coasts with the wheel straight. ``Leaves the road'' therefore measures the absence of a fallback, not a crash a driver would have had.
 
 \paragraph{Scope of any claim.} Nothing here supports a public-road claim. ISO~26262 and ISO~21448 processes, actuator characterisation, redundancy and type approval are out of reach for a retrofit of this kind~\cite{iso26262,iso21448}, and Korean road law restricts video the driver can see while driving~\cite{rtl49}.
 
 \section{Conclusion}
-A legacy car can carry a generated display if the design separates what it can know from what it can do. The display is a cost problem, solved by baking the static world and generating a small dynamic layer. The assistant is a filtering problem, and in simulation its closed loop is limited by when its health guard lets it act; a better heading source did not help, and a disagreement monitor alarmed before the fault it was built for. The component worth taking further is a controller whose authority is a function of its estimator's covariance. Actuation remains the line a retrofit cannot cross by software alone; making that line a hardware property is proposed here and not built.
+A legacy car can carry a generated display if the design separates what it can know from what it can do. The display is a cost problem, solved by baking the static world and generating a small dynamic layer. The assistant is a filtering problem, and in simulation its closed loop converges once the filter's yaw-rate process noise matches the plant; with that value 30 times too small, a better heading source made the loop worse and a disagreement monitor alarmed before the fault it was built for. The component worth taking further is a controller whose authority is a function of its estimator's covariance. Actuation remains the line a retrofit cannot cross by software alone; making that line a hardware property is proposed here and not built.
 
 \appendix
 \section{Reproducibility}\label{app:repro}
-All results come from Node.js 22 or newer with no dependencies. The figures, tables and every number in this paper were generated by the commands below at the commit that adds this paper (base commit \texttt{1f0b9ea}; source hash \texttt{\val{srchash}} over \texttt{tools/\{sim,ekf,control,lanemodel,budget\}.mjs} and \texttt{configs/*.json}).
+All results come from Node.js 22 or newer with no dependencies. The figures, tables and every number in this paper were generated by the commands below at the commit that last regenerated them (base commit \texttt{0990424}; source hash \texttt{\val{srchash}} over \texttt{tools/\{sim,ekf,control,lanemodel,budget\}.mjs} and \texttt{configs/*.json}).
 \begin{verbatim}
-git clone https://github.com/ashmoonori-afk/legacy-reality-view.git
-cd legacy-reality-view
+git clone https://github.com/ashmoonori-afk/FSD-for-my-hyundai.git
+cd FSD-for-my-hyundai
 node tools/check.mjs          # syntax, tests, simulator, gates, budgets, paper check
 node tools/sim.mjs            # the seven scenes as text
 node tools/figures.mjs        # writes paper/numbers.tex and paper/data/*.csv

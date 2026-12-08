@@ -29,9 +29,11 @@ control
   ok   LDW is suppressed for 5 s after a blinker
 closed loop (E5)
   ok   3° heading converges the closed loop inside 60 cm
-  ok   1.5° heading (seed 4) now ends 9.848 m off: the health guard inhibits assist, the car leaves the bend
+  ok   1.5° heading (seed 4) converges the closed loop inside 60 cm
+  ok   every heading source in the seed-4 sweep (3° to 0.2°) ends inside 60 cm
 dual channel (A3)
-  ok   the monitor alarms at 9.5 s, before the 15 s GNSS cut (a false alarm), and keeps channel A
+  ok   both channels' heading error stays inside 6° before the GNSS cut
+  ok   the monitor does not alarm before the 15 s GNSS cut, and keeps channel B
   ok   the kept channel is closer to truth than the failed one
 lane model
   ok   temporal lane filter cuts heading noise by at least 3x

@@ -38,6 +38,16 @@ function gauss(r) {
 }
 const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 
+/**
+ * Process noise per step, shared by every scene. It is model error, not sensor error. The yaw rate r
+ * is a random walk, so its sigma must cover how fast the plant's yaw rate really changes: 0.02 rad/s
+ * per step is about the 99th percentile of the per-step change in the closed-loop scenes (0.015-0.026;
+ * RMS 0.005). A sigma at the RMS (0.005-0.01) still books the larger steering steps as bias (44-63 deg
+ * heading drift in scene 5). At (0.02 deg/s)^2, 30x too small, every steering change was booked as
+ * gyro bias, the heading drifted by up to 40 deg and the chi-square gate then locked vision heading out.
+ */
+export const Q = [0.02 ** 2, 0.02 ** 2, ((0.1 * Math.PI) / 180) ** 2, 0.1 ** 2, 0.02 ** 2, 0.0005 ** 2, 0.05 ** 2];
+
 /** 200 m straight, a 90° left bend of radius R, then 200 m straight. Sampled every metre. */
 export function roadPath(straight = 200, radius = 300, tail = 600) {
   const pts = [];
@@ -82,9 +92,7 @@ export function runEstimator({ seed = 7, v = 15, seconds = 40, dt = 0.02, outlie
   const ekf = new EKF({
     x0: [0, 0, 0, 0, 0, 0, 0],
     p0: [50, 50, (30 * Math.PI) / 180, 20, 0.5, 0.2, 1].map((x) => x * x),
-    // Process noise is model error, not sensor error: heading and yaw rate get more of it because
-    // a MEMS gyro's bias is the largest unmodelled term (docs/08-fusion.md §2).
-    q: [0.02 ** 2, 0.02 ** 2, ((0.1 * Math.PI) / 180) ** 2, 0.1 ** 2, ((0.02 * Math.PI) / 180) ** 2, 0.0005 ** 2, 0.05 ** 2],
+    q: Q,
   });
 
   // Both RMSEs are scored over the same window: every step before the first injected jump.
@@ -256,7 +264,7 @@ export function runClosedLoop({ seed = 5, vTarget = 10, seconds = 40, dt = 0.02,
   const ekf = new EKF({
     x0: [0, offset, 0, 0, 0, 0, 0],
     p0: [50, 50, (30 * Math.PI) / 180, 20, 0.5, 0.2, 1].map((x) => x * x),
-    q: [0.02 ** 2, 0.02 ** 2, ((0.1 * Math.PI) / 180) ** 2, 0.1 ** 2, ((0.02 * Math.PI) / 180) ** 2, 0.0005 ** 2, 0.05 ** 2],
+    q: Q,
   });
   let maxAfter5 = 0, maxAll = 0, assists = 0, inhibited = 0, initialised = false;
   const steps = Math.round(seconds / dt);
@@ -321,7 +329,7 @@ export function runDualChannel({ seed = 9, v = 12, seconds = 30, dt = 0.02, gnss
   const mk = () => new EKF({
     x0: [0, offset, 0, v, 0, 0, 0],
     p0: [50, 50, (30 * Math.PI) / 180, 10, 0.5, 0.2, 1].map((x) => x * x),
-    q: [0.02 ** 2, 0.02 ** 2, ((0.1 * Math.PI) / 180) ** 2, 0.1 ** 2, ((0.02 * Math.PI) / 180) ** 2, 0.0005 ** 2, 0.05 ** 2],
+    q: Q,
   });
   const A = mk(), B = mk();
   let initialisedA = false, initialisedB = false;

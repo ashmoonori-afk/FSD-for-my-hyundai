@@ -59,7 +59,10 @@ F = [ 1  0  −v·sin(yaw)·dt  cos(yaw)·dt  0   0   0  ]
 The covariance update is the full Joseph form, `P = (I−KH)P(I−KH)ᵀ + K·R·Kᵀ`.
 
 Process noise `Q` is diagonal, as set in `tools/sim.mjs`: position `0.02²`, heading `(0.1°)²`, speed
-`0.1²`, yaw rate `(0.02°)²`, gyro bias `0.0005²`, accelerometer bias `0.05²` per step. These are initial values, not truths; they are what makes the filter
+`0.1²`, yaw rate `0.02²` (rad/s), gyro bias `0.0005²`, accelerometer bias `0.05²` per step. The yaw-rate
+term is about the 99th percentile of the simulated car's per-step yaw-rate change (0.015-0.026
+rad/s; RMS 0.005), since a sigma at the RMS still books large steering steps as bias; the earlier `(0.02°)²` was 30x too small, so steering was booked as gyro bias and the heading
+drifted by up to 40°. These are initial values, not truths; they are what makes the filter
 trust the model between measurements, and `tools/test.mjs` checks that the choice converges.
 
 ## 3. Measurement models (update) — design parameters
@@ -130,12 +133,12 @@ bend at 15 m/s, 1 Hz GNSS at 1.5 m σ, 50 Hz wheel speed, 25 Hz gyro with a 0.02
 
 | run (window scored) | raw GNSS RMSE | fused RMSE |
 |---|---|---|
-| raw IMU (0.02 rad/s bias) and 3° heading (40 s) | 2.19 m | 0.93 m |
-| calibrated IMU (0.005 rad/s) and 1.5° heading (40 s) | 2.19 m | 0.89 m |
+| raw IMU (0.02 rad/s bias) and 3° heading (40 s) | 2.19 m | 0.92 m |
+| calibrated IMU (0.005 rad/s) and 1.5° heading (40 s) | 2.19 m | 0.88 m |
 | three 56 m GNSS jumps at 10, 20, 30 s (the 10 s before the first) | 2.31 m | 1.48 m |
 
 Each injected jump is rejected individually and the next ordinary fix is accepted again. The clean
-run also rejects 50 ordinary updates with no jump injected, so a rejection count alone says nothing
+run also rejects 46 ordinary updates with no jump injected, so a rejection count alone says nothing
 about outliers.
 
 **The reading:** in this simulation the fused position is better than raw GNSS by about 2.4×. An

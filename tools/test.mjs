@@ -111,16 +111,22 @@ const loopRaw = runClosedLoop({ gyroBias: 0.02, visionDeg: 3, seed: 4 });
 // The cause was the filter, not the sensor: a covariance missing K·R·Kᵀ became over-confident and
 // gated out the corrections that would have fixed the heading. Both cases converge now.
 check("3° heading converges the closed loop inside 60 cm", Math.abs(loopRaw.finalCrossTrackM) < 0.6, `final ${loopRaw.finalCrossTrackM} m`);
-// Review F6: with the gyro read as rate + bias, this calibrated case no longer converges. The health
-// guard (sigma >= 1.5 m) inhibits assist on 35.5 % of steps and the car coasts out of the bend.
-// Before F6 it ended inside 30 cm; that result came from the wrong bias sign. Recorded, not tuned.
-check("1.5° heading (seed 4) now ends 9.848 m off: the health guard inhibits assist, the car leaves the bend", loopGood.finalCrossTrackM === 9.848, `final ${loopGood.finalCrossTrackM} m`);
+// After review F6 this case ended 9.848 m off and a better heading source made it worse (0.5° ended
+// 25.7 m off). The cause was the yaw-rate process noise, ~30x below how fast the plant's yaw rate
+// really changes, so every steering change was booked as gyro bias and the heading drifted.
+check("1.5° heading (seed 4) converges the closed loop inside 60 cm", Math.abs(loopGood.finalCrossTrackM) < 0.6, `final ${loopGood.finalCrossTrackM} m`);
+const sweep = [[3, 0.02], [1.5, 0.005], [0.5, 0.002], [0.2, 0.001]].map(([visionDeg, gyroBias]) => runClosedLoop({ seed: 4, visionDeg, gyroBias }).finalCrossTrackM);
+check("every heading source in the seed-4 sweep (3° to 0.2°) ends inside 60 cm", sweep.every((e) => Math.abs(e) < 0.6), `final ${sweep.join(", ")} m`);
 
 console.log("dual channel (A3)");
-const dual = runDualChannel();
-// Review F6: with the gyro read as rate + bias the monitor alarms at 9.5 s, 5.5 s BEFORE the 15 s GNSS
-// cut, and keeps channel A. That is a false alarm; before F6 it fired at 18 s and kept B.
-check("the monitor alarms at 9.5 s, before the 15 s GNSS cut (a false alarm), and keeps channel A", dual.detectedAtS === 9.5 && dual.detectionLagS === -5.5 && dual.selected === "A", JSON.stringify([dual.detectedAtS, dual.detectionLagS, dual.selected]));
+let maxYawA = 0, maxYawB = 0;
+const dual = runDualChannel({ onStep: (e) => {
+  if (e.yawErrA !== undefined && e.t < 15) { maxYawA = Math.max(maxYawA, Math.abs(e.yawErrA)); maxYawB = Math.max(maxYawB, Math.abs(e.yawErrB)); }
+} });
+// Bound: two sigmas of the 3° vision heading both channels fuse. Before the q_r fix A reached 40.5°.
+const deg = (rad) => (rad * 180) / Math.PI;
+check("both channels' heading error stays inside 6° before the GNSS cut", deg(maxYawA) < 6 && deg(maxYawB) < 6, `A ${deg(maxYawA).toFixed(1)}°, B ${deg(maxYawB).toFixed(1)}°`);
+check("the monitor does not alarm before the 15 s GNSS cut, and keeps channel B", dual.detectedAtS >= 15 && dual.selected === "B", JSON.stringify([dual.detectedAtS, dual.detectionLagS, dual.selected]));
 check("the kept channel is closer to truth than the failed one", dual.finalErrorBM < dual.finalErrorAM, `B ${dual.finalErrorBM} vs A ${dual.finalErrorAM}`);
 
 console.log("lane model");
