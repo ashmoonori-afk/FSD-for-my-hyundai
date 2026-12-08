@@ -55,6 +55,11 @@ one.gps(0.3, -0.2, 1);
 check("covariance stays symmetric after an update", one.P.every((row, i) => row.every((x, j) => Math.abs(x - one.P[j][i]) < 1e-12)));
 
 
+const still = new EKF({ x0: [0, 0, 0, 10, 0, 0.02, 0], p0: [1, 1, 1, 1, 1, 1, 1], q: [0, 0, 0, 0, 0, 0, 0] });
+for (let i = 0; i < 50; i++) still.predict(0.02, 0);
+check("a known gyro bias does not turn a car that is driving straight", Math.abs(still.x[2]) < 1e-12, `yaw ${still.x[2]} rad after 1 s`);
+const g = still.gyro(0.02, 0.01);
+check("the gyro reads true rate plus bias", g.accepted && Math.abs(still.x[4]) < 1e-9 && Math.abs(still.x[5] - 0.02) < 1e-9, `r ${still.x[4]}, bg ${still.x[5]}`);
 const atCar = new EKF({ x0: [0, 0, 0, 0, 0, 0, 0], p0: [0.01, 0.01, 0.0001, 1, 1, 1, 1], q: [0, 0, 0, 0, 0, 0, 0] });
 const before = [...atCar.x];
 const onTop = atCar.landmark(0, 0, atCar.x[0], atCar.x[1], 0.1, 0.01);
