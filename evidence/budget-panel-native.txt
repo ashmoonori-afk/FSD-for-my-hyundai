@@ -5,15 +5,17 @@ budget: panel-native
 model (printed, not hidden)
   anchor: 26.4 ms/chunk for 45.6M at 256x144x4, NFE 2, RTX 3090
   this config: 65280 tokens/chunk, 11.907 TFLOP/chunk, 158 MB moved/chunk
-  efficiency used: 14.90% of INT8 peak (band 7.45-25.00%)
+  efficiency used: 14.90% of 42.33 effective TOPS (band 7.45-25.00%)
+  peak convention: sparse-int8 for every candidate and for the anchor (relative, so a dense run gives the same answer)
   inherent chunk age (first frame waits for the last input): 233.3 ms
 
-hardware        chunk   fps  pipeline  bw GB/s   mem GB   theta      verdict
---------------  ------  ---  --------  --------  -------  ---------  ----------------
-agx-orin-64     291 ms  28   371 ms    0.5/205   0.6/64   0.38/0.35  FAIL fps,latency
-thor-t5000      155 ms  52   231 ms    1.0/273   0.6/128  0.18/0.35  FAIL thermal
-rtx-5090-bench  38 ms   210  111 ms    4.1/1792  0.6/32   0.04/0.35  FAIL thermal
+hardware         chunk   fps  pipeline  bw GB/s   mem GB   theta      verdict
+---------------  ------  ---  --------  --------  -------  ---------  ----------------
+agx-orin-64      291 ms  28   371 ms    0.5/205   0.6/64   0.38/0.35  FAIL fps,latency
+thor-t5000*      155 ms  52   231 ms    1.0/273   0.6/128  0.18/0.35  FAIL thermal
+rtx-5090-bench*  38 ms   210  111 ms    4.1/1792  0.6/32   0.04/0.35  FAIL thermal
 
 power: worst case 587 W at the load, 667 W on the 12 V rail; 1 h parked on an 840 Wh battery; 1478.4 h on standby
+* derived peak: the vendor publishes no INT8 figure for this part; the number is documented in the config note.
 verdict: 3 of 3 candidates fail; see the failing column per row
 EXIT=0

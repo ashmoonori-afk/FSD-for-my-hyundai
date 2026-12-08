@@ -64,6 +64,18 @@ for (const cells of claimRows) {
   }
 }
 
+const standardsText = read(join(root, "research/standards.md"));
+const stdRows = tableRows(standardsText, "R");
+const stdIds = new Set();
+const STD_STATUS = new Set(["verified", "catalogue-only", "unverified"]);
+for (const cells of stdRows) {
+  const [id, ref, body, url, , status] = cells;
+  stdIds.add(id);
+  if (!/^https?:\/\//.test(url ?? "")) problems.push(`standard ${id} has no url`);
+  if (!STD_STATUS.has(status)) problems.push(`standard ${id} has invalid status "${status}"`);
+  if (!ref || !body) problems.push(`standard ${id} is missing a name or a body`);
+}
+
 const mdFiles = [];
 function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -83,6 +95,24 @@ for (const f of mdFiles) {
   for (const m of text.matchAll(/\[(S\d+)\]/g)) {
     refsChecked += 1;
     if (!sourceIds.has(m[1])) problems.push(`${relative(root, f)} cites unknown source ${m[1]}`);
+  }
+  for (const m of text.matchAll(/\[(R\d+)\]/g)) {
+    refsChecked += 1;
+    if (!stdIds.has(m[1])) problems.push(`${relative(root, f)} cites unknown standard ${m[1]}`);
+  }
+}
+
+// Numeric-claim rule: a section that states a measured quantity has to say where it came from.
+// Design parameters are allowed, but only when the section says so.
+const unitRe = /\d+(\.\d+)?\s?(ms|fps|Hz|GB\/s|TOPS|°C|%|dB|kW|GB|MB|MP|TFLOP)/;
+const refRe = /\bS\d+\b|\bR\d+\b|evidence\/|\bC\d+\b|design parameter|design decision|design estimate|requirement/i;
+for (const f of mdFiles) {
+  if (!existsSync(f)) continue;
+  const text = readFileSync(f, "utf8");
+  for (const sec of text.split(/^## /m).slice(1)) {
+    const title = sec.split("\n")[0].trim();
+    if (!unitRe.test(sec)) continue;
+    if (!refRe.test(sec)) problems.push(`${relative(root, f)} §${title} states a number with no source id, evidence path, or design-parameter marker`);
   }
 }
 

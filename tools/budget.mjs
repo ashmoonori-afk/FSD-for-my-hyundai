@@ -44,12 +44,24 @@ const ANCHOR = {
 };
 
 const PATCH = 16;
-const EFF_FLOOR = 0.014;   // achieved fraction of peak at the anchor workload
+const EFF_FLOOR = 0.014;   // achieved fraction of *the anchor's* peak at the anchor workload
 const EFF_CEIL = 0.25;
 const BW_UTIL = 0.6;
+/**
+ * Peak figures are vendor "AI TOPS" numbers, which NVIDIA publishes with sparsity. The model never
+ * compares two absolute peaks: it computes every candidate as a ratio to the anchor's peak, so a
+ * dense-equivalent run (--dense) halves every peak and returns the same answer. That property is
+ * the reason a sparse/dense mismatch cannot silently change a verdict.
+ */
+const PEAK_CONVENTION = "sparse-int8";
 
-function efficiency(tokens) {
-  return Math.min(EFF_CEIL, Math.max(EFF_FLOOR, EFF_FLOOR * Math.sqrt(tokens / ANCHOR.tokens)));
+function relativeEfficiency(tokens) {
+  return Math.min(EFF_CEIL / EFF_FLOOR, Math.max(1, Math.sqrt(tokens / ANCHOR.tokens)));
+}
+
+function relPeak(hw, dense) {
+  const scale = dense ? 0.5 : 1;
+  return (hw.tops_int8 * scale) / (ANCHOR.refTops * scale);
 }
 
 function req(obj, key, where) {
@@ -134,7 +146,12 @@ function normalize(raw, where) {
   const stages = raw.stages_ms ?? {};
   for (const [k, v] of Object.entries(stages)) positive(v, `config.stages_ms.${k}`);
 
-  return { name: raw.name ?? "unnamed", cameras, display, render, encoder, power, thermal, hardware, stages };
+  const peakConvention = raw.peak_convention ?? PEAK_CONVENTION;
+  if (peakConvention !== PEAK_CONVENTION) {
+    throw new BudgetError("PEAK_MISMATCH",
+      `config declares peak_convention "${peakConvention}" but the anchor is "${PEAK_CONVENTION}"; mixing conventions makes every ratio wrong`);
+  }
+  return { name: raw.name ?? "unnamed", peakConvention, cameras, display, render, encoder, power, thermal, hardware, stages };
 }
 
 function round(n, d = 1) {
@@ -143,9 +160,10 @@ function round(n, d = 1) {
 }
 
 export function evaluate(cfg) {
+  const dense = cfg.__dense === true;
   const tokens = Math.ceil(cfg.display.w / PATCH) * Math.ceil(cfg.display.h / PATCH) * cfg.render.chunk_frames;
   const flops = 2 * cfg.render.params_m * 1e6 * tokens * cfg.render.nfe;
-  const eff = efficiency(tokens);
+  const eff = EFF_FLOOR * relativeEfficiency(tokens);
   const weightsBytes = cfg.render.params_m * 1e6 * cfg.render.nfe;
   const activationBytes = tokens * 512 * 2;
   const bytesMoved = weightsBytes + activationBytes;
@@ -172,11 +190,13 @@ export function evaluate(cfg) {
   const scanoutMs = cfg.stages.scanout ?? 20;
 
   const rows = cfg.hardware.map((hw) => {
-    const computeMs = flops / (eff * hw.tops_int8 * 1e12) * 1000;
+    const rel = relPeak(hw, dense);
+    const effectiveTops = EFF_FLOOR * ANCHOR.refTops * relativeEfficiency(tokens) * rel;
+    const computeMs = flops / (effectiveTops * 1e12) * 1000;
     const memoryMs = bytesMoved / (BW_UTIL * hw.bw_gbs * 1e9) * 1000;
     const chunkMs = Math.max(computeMs, memoryMs);
-    const encoderMs = ANCHOR.encoderMs * encoderRatio * (ANCHOR.refTops / hw.tops_int8) ** 0.9;
-    const decoderMs = ANCHOR.decoderMs * (ANCHOR.refTops / hw.tops_int8);
+    const encoderMs = ANCHOR.encoderMs * encoderRatio * (1 / rel) ** 0.9;
+    const decoderMs = ANCHOR.decoderMs * (1 / rel);
     const condMs = Math.max(2, encoderMs * 0.2);
     const pipelineMs = exposureMs + captureMs + preprocessMs + encoderMs + condMs + chunkMs + decoderMs + overlayMs + scanoutMs;
     const fpsCapable = (cfg.render.chunk_frames * 1000) / chunkMs;
@@ -195,6 +215,8 @@ export function evaluate(cfg) {
 
     return {
       id: hw.id,
+      relPeak: round(rel, 3),
+      derived: hw.derived === true,
       chunkMs: round(chunkMs),
       computeMs: round(computeMs),
       memoryMs: round(memoryMs, 2),
@@ -220,6 +242,9 @@ export function evaluate(cfg) {
       tokens,
       flopsT: round(flops / 1e12, 3),
       efficiency: round(eff, 4),
+      effectiveTops: round(EFF_FLOOR * ANCHOR.refTops * relativeEfficiency(tokens), 2),
+      peakConvention: PEAK_CONVENTION,
+      dense,
       bytesMb: round(bytesMoved / 1e6),
       bandLow: round(eff / 2, 4),
       bandHigh: round(Math.min(EFF_CEIL, eff * 2), 4),
@@ -247,12 +272,13 @@ function render(cfg, res) {
   L.push("model (printed, not hidden)");
   L.push(`  anchor: ${a.anchor.chunkMs} ms/chunk for ${a.anchor.paramsM}M at ${a.anchor.width}x${a.anchor.height}x${a.anchor.frames}, NFE ${a.anchor.nfe}, RTX 3090`);
   L.push(`  this config: ${a.tokens} tokens/chunk, ${a.flopsT} TFLOP/chunk, ${a.bytesMb} MB moved/chunk`);
-  L.push(`  efficiency used: ${(a.efficiency * 100).toFixed(2)}% of INT8 peak (band ${(a.bandLow * 100).toFixed(2)}-${(a.bandHigh * 100).toFixed(2)}%)`);
+  L.push(`  efficiency used: ${(a.efficiency * 100).toFixed(2)}% of ${a.effectiveTops} effective TOPS (band ${(a.bandLow * 100).toFixed(2)}-${(a.bandHigh * 100).toFixed(2)}%)`);
+  L.push(`  peak convention: ${a.peakConvention} for every candidate and for the anchor (relative, so a dense run gives the same answer)${a.dense ? " — this run is the dense-equivalent check" : ""}`);
   L.push(`  inherent chunk age (first frame waits for the last input): ${a.chunkAgeMs} ms`);
   L.push("");
   const head = ["hardware", "chunk", "fps", "pipeline", "bw GB/s", "mem GB", "theta", "verdict"];
   const rows = res.rows.map((r) => [
-    r.id,
+    `${r.id}${r.derived ? "*" : ""}`,
     `${w(r.chunkMs, 0)} ms`,
     w(r.fpsCapable, 0),
     `${w(r.pipelineMs, 0)} ms`,
@@ -270,6 +296,7 @@ function render(cfg, res) {
   L.push(`power: worst case ${res.power.worstDrawW} W at the load, ${res.power.worstRailW} W on the 12 V rail` +
     (res.power.parkedHours ? `; ${res.power.parkedHours} h parked on an ${cfg.power.battery_wh} Wh battery` : "") +
     (res.power.idleHours ? `; ${res.power.idleHours} h on standby` : ""));
+  if (res.rows.some((r) => r.derived)) L.push("* derived peak: the vendor publishes no INT8 figure for this part; the number is documented in the config note.");
   const failed = res.rows.filter((r) => r.fail.length > 0);
   L.push(failed.length === 0
     ? "verdict: every candidate clears every check at this resolution"
@@ -281,11 +308,12 @@ function main(argv) {
   const args = argv.slice(2);
   const configIdx = args.indexOf("--config");
   if (configIdx === -1 || !args[configIdx + 1]) {
-    console.error("usage: node tools/budget.mjs --config <path.json> [--json]");
+    console.error("usage: node tools/budget.mjs --config <path.json> [--json] [--dense]");
     process.exit(64);
   }
   try {
     const cfg = loadConfig(resolve(args[configIdx + 1]));
+    if (args.includes("--dense")) cfg.__dense = true;
     const res = evaluate(cfg);
     if (args.includes("--json")) console.log(JSON.stringify({ config: cfg.name, ...res }, null, 2));
     else console.log(render(cfg, res));

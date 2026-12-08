@@ -1,0 +1,21 @@
+budget: legacy-base
+  generated layer 512x288 @ 24 fps, chunk 8 frames, NFE 2, model 45.6M
+  cameras 2: rear 1280x720@30, front 1920x1080@30
+
+model (printed, not hidden)
+  anchor: 26.4 ms/chunk for 45.6M at 256x144x4, NFE 2, RTX 3090
+  this config: 4608 tokens/chunk, 0.84 TFLOP/chunk, 95.9 MB moved/chunk
+  efficiency used: 3.96% of 11.25 effective TOPS (band 1.98-7.92%)
+  peak convention: sparse-int8 for every candidate and for the anchor (relative, so a dense run gives the same answer)
+  inherent chunk age (first frame waits for the last input): 291.7 ms
+
+hardware     chunk   fps  pipeline  bw GB/s  mem GB   theta      verdict
+-----------  ------  ---  --------  -------  -------  ---------  ------------
+orin-nx-16   212 ms  38   308 ms    0.5/102  0.6/16   0.81/0.35  FAIL latency
+agx-orin-64  77 ms   104  158 ms    1.2/205  0.6/64   0.38/0.35  PASS
+thor-t5000*  41 ms   195  117 ms    2.3/273  0.6/128  0.18/0.35  FAIL thermal
+
+power: worst case 142 W at the load, 161.4 W on the 12 V rail; 4.2 h parked on an 840 Wh battery; 1478.4 h on standby
+* derived peak: the vendor publishes no INT8 figure for this part; the number is documented in the config note.
+verdict: 2 of 3 candidates fail; see the failing column per row
+EXIT=0

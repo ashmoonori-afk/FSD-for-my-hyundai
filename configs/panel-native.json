@@ -2,18 +2,81 @@
   "name": "panel-native",
   "description": "The same two-camera car, but asking the generator to fill a 1920x1080 panel at 30 fps. This config exists to show the pixel wall: it is the naive design, and it is the reason docs/03-architecture.md is a hybrid renderer.",
   "cameras": [
-    { "id": "rear", "w": 1280, "h": 720, "fps": 30 },
-    { "id": "front", "w": 1920, "h": 1080, "fps": 30 }
+    {
+      "id": "rear",
+      "w": 1280,
+      "h": 720,
+      "fps": 30
+    },
+    {
+      "id": "front",
+      "w": 1920,
+      "h": 1080,
+      "fps": 30
+    }
   ],
-  "display": { "w": 1920, "h": 1080, "fps": 30 },
-  "render": { "chunk_frames": 8, "nfe": 2, "params_m": 45.6 },
-  "encoder": { "id": "dinov2-s", "params_m": 22.1, "input_w": 224, "input_h": 392, "hz": 15 },
-  "power": { "rail_v": 12, "dcdc_eff": 0.88, "peripherals_w": 12, "standby_w": 0.4, "battery_wh": 840 },
-  "thermal": { "ambient_c": 25, "ambient_max_c": 70, "junction_max_c": 95, "theta_ja": 0.35 },
-  "stages_ms": { "exposure": 33.3, "capture": 8, "preprocess": 4, "overlay": 4, "scanout": 20 },
+  "display": {
+    "w": 1920,
+    "h": 1080,
+    "fps": 30
+  },
+  "render": {
+    "chunk_frames": 8,
+    "nfe": 2,
+    "params_m": 45.6
+  },
+  "encoder": {
+    "id": "dinov2-s",
+    "params_m": 22.1,
+    "input_w": 224,
+    "input_h": 392,
+    "hz": 15
+  },
+  "power": {
+    "rail_v": 12,
+    "dcdc_eff": 0.88,
+    "peripherals_w": 12,
+    "standby_w": 0.4,
+    "battery_wh": 840
+  },
+  "thermal": {
+    "ambient_c": 25,
+    "ambient_max_c": 70,
+    "junction_max_c": 95,
+    "theta_ja": 0.35
+  },
+  "stages_ms": {
+    "exposure": 33.3,
+    "capture": 8,
+    "preprocess": 4,
+    "overlay": 4,
+    "scanout": 20
+  },
   "hardware": [
-    { "id": "agx-orin-64", "tops_int8": 275, "bw_gbs": 204.8, "power_w": 60, "memory_gb": 64 },
-    { "id": "thor-t5000", "tops_int8": 517, "bw_gbs": 273, "power_w": 130, "memory_gb": 128 },
-    { "id": "rtx-5090-bench", "tops_int8": 2095, "bw_gbs": 1792, "power_w": 575, "memory_gb": 32, "note": "desktop card, 12 V-hostile at 575 W; bench reference only" }
-  ]
+    {
+      "id": "agx-orin-64",
+      "tops_int8": 275,
+      "bw_gbs": 204.8,
+      "power_w": 60,
+      "memory_gb": 64
+    },
+    {
+      "id": "thor-t5000",
+      "tops_int8": 517,
+      "bw_gbs": 273,
+      "power_w": 130,
+      "memory_gb": 128,
+      "derived": true
+    },
+    {
+      "id": "rtx-5090-bench",
+      "tops_int8": 2095,
+      "bw_gbs": 1792,
+      "power_w": 575,
+      "memory_gb": 32,
+      "note": "desktop card, 12 V-hostile at 575 W; bench reference only",
+      "derived": true
+    }
+  ],
+  "peak_convention": "sparse-int8"
 }
