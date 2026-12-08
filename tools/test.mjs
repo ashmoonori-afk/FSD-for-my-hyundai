@@ -10,6 +10,7 @@ import { EKF, inv, mul } from "./ekf.mjs";
 import { stanley, aeb, ldw, longitudinal, steeringEntropy, DEFAULT_PARAMS, pathSample } from "./control.mjs";
 import { runEstimator, runTracking, runAeb, roadPath, runClosedLoop, runDualChannel, runLaneFilter, runE6 } from "./sim.mjs";
 import { loadConfig, workOf, evaluate } from "./budget.mjs";
+import { runLoggerTests } from "./test-logger.mjs";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -219,6 +220,9 @@ const d85s = runE6({ scheduled: true, delayMs: 85 });
 const d85f = runE6({ scheduled: false, delayMs: 85 });
 check("85 ms of pipeline delay keeps the scheduled loop under 1.5 m", d85s.crossTrackRmsAfter15sM < 1.5, `${d85s.crossTrackRmsAfter15sM} m`);
 check("the same delay is worse for the fixed gain", d85f.crossTrackRmsAfter15sM > d85s.crossTrackRmsAfter15sM * 3, `fixed ${d85f.crossTrackRmsAfter15sM} vs scheduled ${d85s.crossTrackRmsAfter15sM}`);
+
+console.log("logger (docs/14)");
+runLoggerTests((name, res) => check(name, res.pass, res.detail));
 
 console.log("mathematics");
 const A = [[4, 7], [2, 6]];

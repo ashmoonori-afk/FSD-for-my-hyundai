@@ -71,6 +71,30 @@ gates
 delay into the loop
   ok   85 ms of pipeline delay keeps the scheduled loop under 1.5 m
   ok   the same delay is worse for the fixed gain
+logger (docs/14)
+  ok   logcheck accepts a fresh log (L1-L4, L10)
+  ok   a flipped byte in a record is caught by its CRC (L3)
+  ok   a torn tail costs one record and is named (L5)
+  ok   rotation produces small segments and keeps each under the limit (L6)
+  ok   retention deletes the oldest and keeps the newest (L7)
+  ok   drops are counted, not lost silently (L8)
+  ok   image records are refused when privacy.storeImages is false (L9)
+  ok   replay is deterministic (L11)
+  ok   a sensor stall is reported as a gap (L12)
+  ok   a bad rate is a named config error (L14)
+  ok   a path traversal in config is refused (L25)
+  ok   a secret-shaped payload fails the check (L20)
+  ok   an absolute user path in a payload fails the check (L24)
+  ok   a record from the future fails the check (L21)
+  ok   the writer sustains the sensor rate without blocking (L13)
+  ok   the manifest carries the effective config byte for byte (L16)
+  ok   file names are deterministic (L17)
+  ok   CLI exit codes are 0 clean, 1 violations, 2 usage (L18)
+  ok   the generator prints a stats line (L19)
+  ok   a body change that keeps every record valid still fails the footer (L22)
+  ok   a declared rate that does not match the records is caught (L23)
+  ok   a multi-segment log is read without loading it whole (L26)
+  ok   the CRC covers content, not position (self-check)
 mathematics
   ok   2x2 inverse round-trips to identity
   ok   steering entropy is near zero for a perfectly straight wheel
