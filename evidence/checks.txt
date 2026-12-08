@@ -1,6 +1,6 @@
 # verification log
 
-gated commit: 5113ba15b8a217b2837a1162182f8d694c343cf4
+gated commit: 5a285fe229f12163507fc60fb716b38159e78637
 
 Captured from a fresh clone of that commit (Node v26.13.0), pdftotext installed, so the PDF hash check ran.
 This file is the only change committed after the gated tree. Earlier captures in this file's history
