@@ -1,7 +1,7 @@
 # verification log
 
-gated commit: 34b88995c1ee73b9acde8952ea0cfcf0ad168a88
-gated tree:   dd814301d9d784e21e88088c267337e91425da6c
+gated commit: 34e9b070d7bc3cc1d22af940043757e8dde3ba04
+gated tree:   7382349685705017f8f43e7db8854b95da05458f
 
 This file is the only change committed after the gated tree.
 
@@ -31,6 +31,12 @@ scene 5 — A3 dual channel, GNSS lost at 15 s
 scene 6 — temporal lane model, open loop
   raw frame heading error 4.49° -> filtered 0.75° (5.97x), output sigma 0.93°
   621 frames accepted, 46 rejected as bad fits
+
+scene 7 — E6 closed loop: fixed gain vs covariance-scheduled authority
+  e6-fixed       noise 0.04 m / 3°  ->  RMS 6.427 m, final -3.803 m, chatter 0.179°/step, sat 48.0%
+  e6-scheduled   noise 0.04 m / 3°  ->  RMS 0.916 m, final -0.639 m, chatter 0.355°/step, sat 0.0%
+  e6-fixed       noise 0.25 m / 8°  ->  RMS 5.889 m, final -9.344 m, chatter 0.323°/step, sat 45.8%
+  e6-scheduled   noise 0.25 m / 8°  ->  RMS 0.525 m, final 0.241 m, chatter 0.357°/step, sat 0.0%
 EXIT=0
 
 ## node tools/test.mjs
@@ -59,6 +65,11 @@ lane model
   ok   temporal lane filter cuts heading noise by at least 3x
   ok   filtered heading is inside 1.5° (the E5 threshold)
   ok   bad fits are rejected, not averaged in
+E6 scheduled authority
+  ok   scheduled controller holds inside 1.2 m in daylight
+  ok   scheduled controller holds inside 1.2 m at dusk
+  ok   scheduled controller never saturates
+  ok   the fixed-gain controller is the one that fails (regression on the finding)
 mathematics
   ok   2x2 inverse round-trips to identity
   ok   steering entropy is near zero for a perfectly straight wheel
@@ -67,7 +78,7 @@ all tests passed
 EXIT=0
 
 ## node tools/verify.mjs
-claims OK — 31 claims, 15 sources, 9 standards, 111 inline citations, all snapshots present
+claims OK — 32 claims, 15 sources, 9 standards, 112 inline citations, all snapshots present
 coverage: every ledger claim resolves to a source and a snapshot; every standard and open-source id resolves;
           every section that states a measured quantity cites arithmetic evidence or a design marker;
           every block in docs/01 and docs/06 does too, on its own or through a cited heading.
@@ -76,5 +87,5 @@ not covered: per-sentence citation of design prose in docs/00, 02-05, 07 and REA
 exit=0
 
 ## node tools/linkcheck.mjs .
-links OK — 30 relative links across 21 markdown files
+links OK — 30 relative links across 22 markdown files
 exit=0
