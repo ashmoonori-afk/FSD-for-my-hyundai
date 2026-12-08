@@ -1,8 +1,9 @@
 # Sources
 
 Every claim in `claims.md` and every number in `docs/` resolves to an id here.
-A snapshot of each source is stored under `research/snapshots/` so the evidence survives link rot.
-Snapshots were fetched on 2026-12-08 (KST). HTML files are stored raw; chapter texts are stored as text.
+`research/snapshots/` holds a **short excerpt** of each source — the passages this project relies on,
+with the fetch date and the reason the full text is not redistributed (copyright stays with the
+publisher). Standards and law are in `research/standards.md` as ids `R1`-`R9`.
 
 | id | source | url | snapshot | what it supports |
 |----|--------|-----|----------|------------------|
@@ -25,6 +26,8 @@ Snapshots were fetched on 2026-12-08 (KST). HTML files are stored raw; chapter t
 ## Notes on source quality
 
 - S1, S2 and S4 are independent write-ups of the same two Musk posts. S2 and S1 quote the posts in full, which is why the figures are reproducible across them. Tesla has published no paper and no specification.
+- Only the claim-bearing passages are reproduced, not the articles. That is deliberate: this is a public
+  repository and a quotation for review is not a redistribution licence.
 - S3 is a news analysis. Its TOPS figure for AI4 is explicitly an estimate ("roughly 100 to 150 TOPS across both chips") and must be read as such.
 - S10-S15 are a living, self-published book. It marks its own numbers as "실측" (measured on one RTX 3090) or "[참고]" (still a plan). Both kinds are kept separate in `claims.md`.
 - S7 and S8 are vendor specification pages. TOPS figures from vendors are peak numbers for a precision the vendor chooses; they are not a measured throughput for any particular model.
