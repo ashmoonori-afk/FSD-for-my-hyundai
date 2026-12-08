@@ -1,0 +1,18 @@
+budget: legacy-thor
+  generated layer 640x360 @ 30 fps, chunk 4 frames, NFE 1, model 45.6M
+  cameras 4: rear 1280x720@30, front 1920x1080@30, left-mirror 1280x720@30, right-mirror 1280x720@30
+
+model (printed, not hidden)
+  anchor: 26.4 ms/chunk for 45.6M at 256x144x4, NFE 2, RTX 3090
+  this config: 3680 tokens/chunk, 0.336 TFLOP/chunk, 49.4 MB moved/chunk
+  efficiency used: 3.54% of INT8 peak (band 1.77-7.08%)
+  inherent chunk age (first frame waits for the last input): 100 ms
+
+hardware     chunk  fps  pipeline  bw GB/s  mem GB   theta      verdict
+-----------  -----  ---  --------  -------  -------  ---------  -------
+agx-orin-64  35 ms  116  114 ms    1.4/205  0.6/64   0.44/0.12  PASS
+thor-t5000   18 ms  218  92 ms     2.7/273  0.6/128  0.22/0.12  PASS
+
+power: worst case 146 W at the load, 165.9 W on the 12 V rail; 4.1 h parked on an 840 Wh battery; 1478.4 h on standby
+verdict: every candidate clears every check at this resolution
+EXIT=0

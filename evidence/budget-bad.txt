@@ -1,0 +1,2 @@
+budget: INVALID_VALUE: config.display.fps must be a positive number, got 0
+EXIT=2

@@ -1,0 +1,31 @@
+{
+  "name": "legacy-thor",
+  "description": "Four tapped cameras and a 640x360 generated layer at 30 fps, aimed at Jetson Thor class hardware. This is the upper end of what the design claims before measurement.",
+  "cameras": [
+    { "id": "rear", "w": 1280, "h": 720, "fps": 30 },
+    { "id": "front", "w": 1920, "h": 1080, "fps": 30 },
+    { "id": "left-mirror", "w": 1280, "h": 720, "fps": 30 },
+    { "id": "right-mirror", "w": 1280, "h": 720, "fps": 30 }
+  ],
+  "display": { "w": 640, "h": 360, "fps": 30 },
+  "render": { "chunk_frames": 4, "nfe": 1, "params_m": 45.6 },
+  "encoder": { "id": "dinov2-s", "params_m": 22.1, "input_w": 224, "input_h": 392, "hz": 15 },
+  "power": {
+    "rail_v": 12,
+    "dcdc_eff": 0.88,
+    "peripherals_w": 16,
+    "standby_w": 0.4,
+    "battery_wh": 840
+  },
+  "thermal": {
+    "ambient_c": 25,
+    "ambient_max_c": 65,
+    "junction_max_c": 95,
+    "theta_ja": 0.12
+  },
+  "stages_ms": { "exposure": 33.3, "capture": 8, "preprocess": 4, "overlay": 4, "scanout": 16 },
+  "hardware": [
+    { "id": "agx-orin-64", "tops_int8": 275, "bw_gbs": 204.8, "power_w": 60, "memory_gb": 64, "note": "NVIDIA Jetson AGX Orin 64GB (S7)" },
+    { "id": "thor-t5000", "tops_int8": 517, "bw_gbs": 273, "power_w": 130, "memory_gb": 128, "note": "NVIDIA Jetson Thor T5000 (S8)" }
+  ]
+}
